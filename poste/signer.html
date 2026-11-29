@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F1PU5RqtTSpEPCJK0LVOACpg23uxLs0oIJ6eX0EjwSU='; style-src 'sha256-15O4iRcVMdBPIka199NwJ9qXOIEWPAYUvULCTY7cs7g='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hJ6b2fPmzHC/5fDaf+3njQfzSmsmUmzqsGTczwK26wY='; style-src 'sha256-haKVV5SntIot1AaBlT6zWomgjrzEXpvGd3hw5IPoEjs='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -27,6 +27,10 @@ button { width: 100%; margin-top: 16px; padding: 14px; font-size: 17px; font-wei
 button:disabled { opacity: 0.5; }
 button.second { background: transparent; color: var(--bouton); border: 2px solid var(--bord); }
 #msg { min-height: 1.4em; margin: 12px 0 0; font-weight: 600; color: var(--texte); }
+#catalogue { list-style: none; padding: 0; }
+#catalogue button { margin-top: 8px; text-align: left; }
+#catalogue span { font-weight: 400; font-size: 15px; color: var(--doux); }
+ol { margin: 0 0 12px; padding-left: 22px; }
 small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
 </style>
 </head>
@@ -60,6 +64,16 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
   var BASE = 'poste-signature', RANGEE = 'cles', NOM = 'dossier';
   var DELAI_MS = 15 * 60 * 1000;
   var occupe = false, parti = false, cleMontree = false;
+  // CORRECTION-1 (un seul geste) : Face ID part dès que la carte est montrée en entier, sans second toucher ; refusé ou
+  // annulé, le bouton reste pour réessayer. Une seule fois par page.
+  // CORRECTION-2 (I-1) : jamais pour une carte ouverte depuis le catalogue (`i` dans l'adresse) : la liste ne montre que le
+  // titre, et « Décision suivante » ne désigne aucune carte ; là, c'est le toucher sur le bouton de la carte qui signe.
+  var directPris = false;
+  function direct(fn) {
+    if (directPris || new URLSearchParams(location.search).has('i')) return;
+    directPris = true;
+    if (document.readyState === 'complete') setTimeout(fn, 0); else window.addEventListener('load', function () { setTimeout(fn, 0); });
+  }
   var SECOURS_DOSSIER = 'Tu peux signer à la phrase au terminal.', SECOURS_GO = 'Sur la carte : « Face ID ne marche pas ? Utiliser le code ».';
   var SECOURS_AU_GO = 'Signe le dossier à la phrase au terminal : la fiche suivante aura le code en secours.';
   var secours = SECOURS_DOSSIER;
@@ -230,6 +244,7 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     agir.textContent = 'Signer avec Face ID';
     agir.hidden = false;
     agir.addEventListener('click', function () { signer(ch); });
+    direct(function () { signer(ch); });
   }
 
   async function signer(ch) {
@@ -278,6 +293,7 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     agir.textContent = '✅ Go avec Face ID';
     agir.hidden = false;
     agir.addEventListener('click', function () { mettreEnLigne(ch); });
+    direct(function () { mettreEnLigne(ch); });
   }
 
   async function mettreEnLigne(ch) {
@@ -450,6 +466,7 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     agir.textContent = 'Signer les réglages avec Face ID';
     agir.hidden = false;
     agir.addEventListener('click', function () { signerReglages(ch); });
+    direct(function () { signerReglages(ch); });
   }
 
   async function signerReglages(ch) {
@@ -539,6 +556,7 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     agir.textContent = 'Signer avec Face ID';
     agir.hidden = false;
     agir.addEventListener('click', function () { signerAction(ch); });
+    direct(function () { signerAction(ch); });
   }
   async function signerAction(ch) {
     if (occupe || parti) return;
@@ -567,21 +585,200 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     }
   }
 
+  // TRAIN-PAQUET-SRV2 P3 (a) : le paquet paquet-go/v1. Formes fermées (celles de srv1 : 1 à 10 lots, nom, tête, fichiers,
+  // couleur) ; le texte est refait ici, montré ENTIER, et Face ID signe le texte montré, une seule signature pour le paquet.
+  var CLES_PAQUET = 'commit,fin,lots,main,mode,paquet,v';
+  function lireB64Json(c, max) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > max || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+  }
+  function lireChargePaquet(c) {
+    var o = lireB64Json(c, 3000);
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== CLES_PAQUET) return null;
+    if (o.v !== 1 || o.mode !== 'paquet' || typeof o.paquet !== 'string' || !/^p[0-9]{10}$/.test(o.paquet) || !dateExacte(o.fin)) return null;
+    if (typeof o.main !== 'string' || !/^[0-9a-f]{40}$/.test(o.main) || typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit) || o.main === o.commit) return null;
+    if (!Array.isArray(o.lots) || o.lots.length < 1 || o.lots.length > 10) return null;
+    var vus = {}, lignes = ['paquet-go/v1', 'paquet ' + o.paquet, 'main ' + o.main, 'commit ' + o.commit, 'lots ' + o.lots.length];
+    for (var i = 0; i < o.lots.length; i++) {
+      var x = o.lots[i];
+      if (!Array.isArray(x) || x.length !== 4 || typeof x[0] !== 'string' || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(x[0]) || vus[x[0]]) return null;
+      if (typeof x[1] !== 'string' || !/^[0-9a-f]{40}$/.test(x[1]) || !entier(x[2]) || x[2] < 1 || x[2] > 60 || x[3] !== (x[2] <= 15 ? 'vert' : 'jaune')) return null;
+      vus[x[0]] = true;
+      lignes.push('lot ' + x[0] + ' tete ' + x[1] + ' fichiers ' + x[2] + ' risque ' + x[3]);
+    }
+    return { o: o, texte: lignes.join('\n') + '\n' };
+  }
+  function montrerPaquet(ch, cat) {
+    var o = ch.o;
+    $('titre').textContent = '📦 Paquet de ' + o.lots.length + (o.lots.length > 1 ? ' lots' : ' lot') + ' à mettre en ligne';
+    $('aide').textContent = 'Lis toute la liste : un seul Face ID signe exactement le texte ci-dessous, pour tout le paquet, une seule fois. Ensuite, 3 min pour annuler. La chaîne range les lots : ceux qui touchent les mêmes fichiers passent après ceux dont ils dépendent ; un lot qui ne passe plus s’arrête seul.';
+    var s = $('dossier');
+    s.querySelector('dl').hidden = true;
+    var ol = document.createElement('ol');
+    o.lots.forEach(function (x) {
+      var li = document.createElement('li');
+      li.textContent = (x[3] === 'vert' ? '🟢 ' : '🟡 ') + x[0] + ' · tête ' + x[1].slice(0, 12) + ' · ' + x[2] + (x[2] > 1 ? ' fichiers' : ' fichier') + ' · ' + x[3];
+      ol.appendChild(li);
+    });
+    s.insertBefore(ol, s.firstChild);
+    s.querySelector('details').hidden = true;
+    var pre = document.createElement('pre');
+    pre.id = 'texte-paquet';
+    pre.textContent = ch.texte;
+    var tp = document.createElement('p');
+    tp.textContent = 'Texte exact signé (entier) :';
+    s.appendChild(tp);
+    s.appendChild(pre);
+    blocCode(s, 'À signer avant', [heure(o.fin)]);
+    sha256(ch.texte).then(function (e) { blocCode(s, 'Empreinte', [groupes(e)]); ch.empreinte = e; s.hidden = false; agir.hidden = false; direct(function () { signerPaquet(ch); }); });
+    agir.textContent = '✅ Tout mettre en ligne avec Face ID';
+    agir.addEventListener('click', function () { signerPaquet(ch); });
+    if (cat) navigation(cat, -1);
+  }
+  async function signerPaquet(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('Le paquet a expiré : rien n’est signé.');
+      var montre = $('texte-paquet');
+      if (!montre || montre.textContent !== ch.texte || (await sha256(montre.textContent)) !== ch.empreinte) throw faute('Le texte montré n’est pas le texte du paquet : rien n’est signé.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé.');
+      dire('Face ID…');
+      var jeton = await faceId('Paquet ' + ch.o.paquet + ' : ' + ch.o.lots.length + ' lots');
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(montre.textContent);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(octets);
+      if (empreinte !== ch.empreinte) throw faute('Le texte a changé pendant le Face ID : rien n’est envoyé.');
+      parti = true;
+      envoi('web_app_data_send', { data: 'paquet-go/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Paquet envoyé : le livreur vérifie, puis met les lots en ligne dans l’ordre.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  // TRAIN-PAQUET-SRV2 P3 (b) : le catalogue. Plusieurs cartes en liste (titre, ce que ça fait, couleur) ; un toucher ouvre une
+  // carte avec SON Face ID ; « Décision suivante » passe à la carte d'après ; « Tout mettre en ligne » ouvre le paquet,
+  // seulement si ses lots sont EXACTEMENT les cartes vertes de ce paquet (jamais une carte d'argent ou de migration).
+  var CLES_CAT = 'cartes,fin,mode,paquet,v', CLES_CARTE_CAT = 'couleur,fait,lot,ouvrir,paquet,sorte,titre';
+  var OUVRIR = { g: lireChargeGo, a: lireChargeAction, d: lireCharge };
+  function texteCourt(x, max) { return typeof x === 'string' && x.length >= 1 && x.length <= max && !CONTROLE.test(x); }
+  function lireCatalogue(c) {
+    var o = lireB64Json(c, 12000);
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== CLES_CAT) return null;
+    if (o.v !== 1 || o.mode !== 'catalogue' || !dateExacte(o.fin) || !Array.isArray(o.cartes) || o.cartes.length < 1 || o.cartes.length > 12) return null;
+    var paquet = o.paquet === null ? null : lireChargePaquet(o.paquet);
+    if (o.paquet !== null && paquet === null) return null;
+    for (var i = 0; i < o.cartes.length; i++) {
+      var k = o.cartes[i];
+      if (!k || typeof k !== 'object' || Array.isArray(k) || Object.keys(k).sort().join(',') !== CLES_CARTE_CAT) return null;
+      if (!texteCourt(k.titre, 90) || !texteCourt(k.fait, 160) || ['vert', 'jaune', 'rouge'].indexOf(k.couleur) < 0 || ['carte', 'argent', 'migration'].indexOf(k.sorte) < 0) return null;
+      if (typeof k.lot !== 'string' || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(k.lot) || (k.paquet !== null && (paquet === null || k.paquet !== paquet.o.paquet))) return null;
+      var t = k.ouvrir && typeof k.ouvrir === 'object' && !Array.isArray(k.ouvrir) ? Object.keys(k.ouvrir) : [];
+      if (t.length !== 1 || !OUVRIR.hasOwnProperty(t[0]) || OUVRIR[t[0]](k.ouvrir[t[0]]) === null) return null;
+      k.type = t[0];
+    }
+    return { o: o, brut: c, paquet: paquet };
+  }
+  // « Tout » : les lots du paquet = les cartes vertes de ce paquet, une à une, dans n'importe quel ordre (CORRECTION-1 : le
+  // patron n'impose aucun ordre ; le paquet signé garde l'ordre de la chaîne) ; une carte d'argent ou de migration qui se
+  // dit du paquet, ou une carte non verte : pas de « Tout ».
+  function toutPossible(cat) {
+    if (cat.paquet === null) return false;
+    var membres = cat.o.cartes.filter(function (k) { return k.paquet !== null; });
+    if (membres.some(function (k) { return k.sorte !== 'carte' || k.couleur !== 'vert'; })) return false;
+    return membres.map(function (k) { return k.lot; }).sort().join(',') === cat.paquet.o.lots.map(function (x) { return x[0]; }).sort().join(',');
+  }
+  function aller(cat, param, valeur, i) {
+    var s = '?' + param + '=' + valeur + '&k=' + cat.brut + (i >= 0 ? '&i=' + i : '');
+    location.assign(location.pathname + s + location.hash);
+  }
+  function navigation(cat, i) {
+    var n = document.createElement('button');
+    n.type = 'button';
+    n.className = 'second';
+    n.id = 'suivante';
+    var j = i + 1;
+    if (j < cat.o.cartes.length) {
+      n.textContent = 'Décision suivante ›';
+      n.addEventListener('click', function () { var k = cat.o.cartes[j]; aller(cat, k.type, k.ouvrir[k.type], j); });
+    } else {
+      n.textContent = '‹ Retour à la liste';
+      n.addEventListener('click', function () { location.assign(location.pathname + '?k=' + cat.brut + location.hash); });
+    }
+    document.body.insertBefore(n, $('msg'));
+  }
+  function montrerCatalogue(cat) {
+    $('titre').textContent = '🗂️ ' + cat.o.cartes.length + (cat.o.cartes.length > 1 ? ' décisions attendent' : ' décision attend');
+    $('aide').textContent = 'Touche une carte pour la lire et la signer avec son propre Face ID. « Tout mettre en ligne » propose seulement les cartes vertes du paquet, d’un seul Face ID, sur l’écran du texte entier.';
+    var ul = document.createElement('ul');
+    ul.id = 'catalogue';
+    cat.o.cartes.forEach(function (k, i) {
+      var li = document.createElement('li'), b = document.createElement('button'), f = document.createElement('span');
+      b.type = 'button';
+      b.className = 'second carte';
+      b.textContent = ({ vert: '🟢 ', jaune: '🟡 ', rouge: '🔴 ' })[k.couleur] + k.titre + (k.sorte === 'carte' ? '' : k.sorte === 'argent' ? ' · 💶 argent : Face ID seul' : ' · 🗄️ migration : Face ID seul');
+      f.textContent = k.fait;
+      b.appendChild(document.createElement('br'));
+      b.appendChild(f);
+      b.addEventListener('click', function () { aller(cat, k.type, k.ouvrir[k.type], i); });
+      li.appendChild(b);
+      ul.appendChild(li);
+    });
+    document.body.insertBefore(ul, agir);
+    if (toutPossible(cat)) {
+      agir.textContent = '📦 Tout mettre en ligne (' + cat.paquet.o.lots.length + ' lots verts, un Face ID)';
+      agir.hidden = false;
+      agir.addEventListener('click', function () { aller(cat, 'p', cat.o.paquet, -1); });
+    }
+  }
+  function catalogueDe(q, param) {
+    if (!q.has('k')) return null;
+    var cat = lireCatalogue(q.get('k'));
+    if (cat === null) return null;
+    if (param === 'p') return cat.o.paquet === q.get('p') ? cat : null;
+    var i = Number(q.get('i'));
+    var k = Number.isInteger(i) && i >= 0 ? cat.o.cartes[i] : undefined;
+    return k && k.type === param && k.ouvrir[param] === q.get(param) ? { cat: cat, i: i } : null;
+  }
+
   envoi('web_app_ready', {});
   envoi('web_app_expand', {});
-  if (q.has('a')) {
+  if (q.has('p') && !q.has('a') && !q.has('g') && !q.has('d') && !q.has('enrol') && !q.has('r')) {
+    var cp = lireChargePaquet(q.get('p'));
+    if (cp === null) dire('Paquet illisible ou hors forme : rien n’est montré, rien n’est signé.');
+    else montrerPaquet(cp, catalogueDe(q, 'p'));
+  } else if (q.has('k') && !q.has('a') && !q.has('g') && !q.has('d') && !q.has('enrol') && !q.has('r')) {
+    var ck = lireCatalogue(q.get('k'));
+    if (ck === null) dire('Catalogue illisible ou hors forme : rien à signer.');
+    else if (!(Date.parse(ck.o.fin) > Date.now())) dire('Le catalogue a expiré : le Poste en montrera un nouveau.');
+    else montrerCatalogue(ck);
+  } else if (q.has('a')) {
     var ca = !q.has('g') && !q.has('d') && !q.has('enrol') ? lireChargeAction(q.get('a')) : null;
     if (ca === null) dire('Carte illisible : rien à signer.');
-    else montrerAction(ca);
+    else { montrerAction(ca); var na = catalogueDe(q, 'a'); if (na) navigation(na.cat, na.i); }
   } else if (q.has('g') && !q.has('d') && !q.has('enrol')) {
     var cg = lireChargeGo(q.get('g'));
     secours = cg !== null && cg.o.dossier === 'au_go' ? SECOURS_AU_GO : SECOURS_GO;
     if (cg === null) dire('Fiche illisible : rien à signer. Le secours est dit sur la carte.');
-    else montrerGo(cg);
+    else { montrerGo(cg); var ng = catalogueDe(q, 'g'); if (ng) navigation(ng.cat, ng.i); }
   } else if (q.has('d') && !q.has('enrol') && !q.has('g')) {
     var ch = lireCharge(q.get('d'));
     if (ch === null) dire('Dossier illisible : rien à signer. Demande une nouvelle carte.');
-    else montrerDossier(ch);
+    else { montrerDossier(ch); var nd = catalogueDe(q, 'd'); if (nd) navigation(nd.cat, nd.i); }
   } else if (q.get('enrol') === '1' && !q.has('d') && !q.has('g')) {
     montrerEnrolement().catch(function (e) { dire(texteErreur(e)); });
   } else if (q.has('r') && !q.has('d') && !q.has('g') && !q.has('enrol')) {
