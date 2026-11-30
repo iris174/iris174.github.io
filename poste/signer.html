@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hJ6b2fPmzHC/5fDaf+3njQfzSmsmUmzqsGTczwK26wY='; style-src 'sha256-haKVV5SntIot1AaBlT6zWomgjrzEXpvGd3hw5IPoEjs='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-w/dkls+nwXfxO6ztTbJMdtK9b3fyy/mx7JhhZ/YUYhM='; style-src 'sha256-haKVV5SntIot1AaBlT6zWomgjrzEXpvGd3hw5IPoEjs='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -277,8 +277,8 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     var o = ch.o;
     $('titre').textContent = '✅ Go avec Face ID';
     $('aide').textContent = o.unique
-      ? 'Regarde la fiche du livreur, puis Face ID : un seul geste signe le dossier ET le Go, pour cette carte et cette fiche, une seule fois. Ensuite, 10 min pour annuler.'
-      : 'Regarde la fiche du livreur, puis Face ID : c’est ton Go, pour cette carte et cette fiche, une seule fois. Ensuite, 10 min pour annuler.';
+      ? 'Regarde la fiche du livreur, puis Face ID : un seul geste signe le dossier ET le Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.'
+      : 'Regarde la fiche du livreur, puis Face ID : c’est ton Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.';
     $('l-lot').textContent = 'Lot';
     $('lot').textContent = o.lot + (o.titre ? ' : ' + o.titre : '');
     $('commit').textContent = o.commit.slice(0, 12);
