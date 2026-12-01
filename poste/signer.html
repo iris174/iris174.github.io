@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-w/dkls+nwXfxO6ztTbJMdtK9b3fyy/mx7JhhZ/YUYhM='; style-src 'sha256-haKVV5SntIot1AaBlT6zWomgjrzEXpvGd3hw5IPoEjs='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gtnKq1E5bZet28p/18oy3mDqGg9PctHaQqtPAvgfkI='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -32,6 +32,7 @@ button.second { background: transparent; color: var(--bouton); border: 2px solid
 #catalogue span { font-weight: 400; font-size: 15px; color: var(--doux); }
 ol { margin: 0 0 12px; padding-left: 22px; }
 small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
+button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
 </style>
 </head>
 <body>
@@ -69,6 +70,24 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
   // CORRECTION-2 (I-1) : jamais pour une carte ouverte depuis le catalogue (`i` dans l'adresse) : la liste ne montre que le
   // titre, et « Décision suivante » ne désigne aucune carte ; là, c'est le toucher sur le bouton de la carte qui signe.
   var directPris = false;
+  function appui(fn) { return function () { if (occupe && relancerFaceId()) return; fn(); }; }
+  // CARTE-TEXTE-DABORD (T2) : le bouton seul, plein écran, quand le texte est déjà lu dans le message.
+  function plein(t) { agir.textContent = t; agir.className = 'plein'; agir.hidden = false; }
+  function empreinteMontree(parent, e) {
+    var p = document.createElement('p');
+    p.id = 'empreinte-montree';
+    p.className = 'empreinte';
+    p.textContent = groupes(e.slice(0, 16));
+    var t = document.createElement('p');
+    t.textContent = 'Empreinte (la même que dans le message du Poste) :';
+    parent.appendChild(t);
+    parent.appendChild(p);
+  }
+  async function montreeJuste(ch) {
+    var m = $('empreinte-montree');
+    var e = await sha256(ch.texte);
+    return !!m && e === ch.empreinte && m.textContent === groupes(e.slice(0, 16));
+  }
   function direct(fn) {
     if (directPris || new URLSearchParams(location.search).has('i')) return;
     directPris = true;
@@ -117,13 +136,26 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     var i = await demander('web_app_biometry_get_info', {}, 'biometry_info_received', 10000);
     if (!i.available) throw faute('Face ID n’est pas offert par Telegram ici : rien n’est envoyé. ' + secours);
     if (!i.access_granted) {
-      i = await demander('web_app_biometry_request_access', { reason: raison }, 'biometry_info_received', 120000);
+      demandeAcces = raison;
+      try { i = await demander('web_app_biometry_request_access', { reason: raison }, 'biometry_info_received', 120000); } finally { demandeAcces = null; }
       if (!i.access_granted) throw faute('Face ID refusé pour le Poste : rien n’est fait.');
     }
   }
+  // CARTE-TEXTE-DABORD (T2) : si le téléphone exige un geste, la demande lancée seule à l'ouverture peut rester sans
+  // réponse ; un appui sur le bouton la RELANCE (même attente : une seule réponse est prise, une seule signature part).
+  // CORRECTION-1 (RELECTURE-2 m-1) : de même pour la demande d'accès à Face ID, si elle attend encore.
+  var demandeFaceId = null, demandeAcces = null;
+  function relancerFaceId() {
+    if (demandeAcces !== null && attentes['biometry_info_received']) { envoi('web_app_biometry_request_access', { reason: demandeAcces }); return true; }
+    if (demandeFaceId === null || !attentes['biometry_auth_requested']) return false;
+    envoi('web_app_biometry_request_auth', { reason: demandeFaceId });
+    return true;
+  }
   async function faceId(raison) {
     await accesFaceId(raison);
-    var r = await demander('web_app_biometry_request_auth', { reason: raison }, 'biometry_auth_requested', 120000);
+    demandeFaceId = raison;
+    var r;
+    try { r = await demander('web_app_biometry_request_auth', { reason: raison }, 'biometry_auth_requested', 120000); } finally { demandeFaceId = null; }
     if (r.status !== 'authorized' || typeof r.token !== 'string' || r.token === '') throw faute('Face ID non validé : rien n’est envoyé. ' + secours);
     return r.token;
   }
@@ -277,8 +309,8 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     var o = ch.o;
     $('titre').textContent = '✅ Go avec Face ID';
     $('aide').textContent = o.unique
-      ? 'Regarde la fiche du livreur, puis Face ID : un seul geste signe le dossier ET le Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.'
-      : 'Regarde la fiche du livreur, puis Face ID : c’est ton Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.';
+      ? 'Le texte entier est dans le message du Poste. Face ID signe le dossier ET le Go de cette carte, une seule fois. Ensuite, 3 min pour annuler.'
+      : 'Le texte entier est dans le message du Poste. Face ID signe le Go de cette carte, une seule fois. Ensuite, 3 min pour annuler.';
     $('l-lot').textContent = 'Lot';
     $('lot').textContent = o.lot + (o.titre ? ' : ' + o.titre : '');
     $('commit').textContent = o.commit.slice(0, 12);
@@ -288,20 +320,24 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     $('avant').textContent = heure(o.fin);
     var ul = $('resume');
     lignesGo(o).forEach(function (l) { var li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
-    $('texte').textContent = ch.texte;
-    $('dossier').hidden = false;
-    agir.textContent = '✅ Go avec Face ID';
-    agir.hidden = false;
-    agir.addEventListener('click', function () { mettreEnLigne(ch); });
-    direct(function () { mettreEnLigne(ch); });
+    var s = $('dossier');
+    s.querySelector('details').hidden = true;
+    agir.addEventListener('click', appui(function () { mettreEnLigne(ch); }));
+    sha256(ch.texte).then(function (e) {
+      ch.empreinte = e;
+      empreinteMontree(s, e);
+      s.hidden = false;
+      plein('✅ Signer (Face ID)');
+      direct(function () { mettreEnLigne(ch); });
+    });
   }
 
   async function mettreEnLigne(ch) {
     if (occupe || parti) return;
     occupe = true;
-    agir.disabled = true;
     try {
       if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('La fiche a expiré : rien n’est signé. Le Poste en montrera une nouvelle.');
+      if (!(await montreeJuste(ch))) throw faute('L’empreinte montrée n’est pas celle du texte : rien n’est signé.');
       if (ch.o.unique && !(Date.parse(ch.o.unique.jusqu) > Date.now())) throw faute('La carte a expiré : rien n’est signé.');
       if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé. ' + secours);
       var cle = await lireCle();
@@ -312,8 +348,10 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
       var octets = te.encode(ch.texte);
       var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
       if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
-      var empreinte = await sha256(ch.texte);
+      var empreinte = await sha256(octets);
+      if (empreinte !== ch.empreinte) throw faute('Le texte a changé pendant le Face ID : rien n’est envoyé.');
       parti = true;
+      agir.disabled = true;
       envoi('web_app_data_send', { data: 'go-faceid/v1 ' + empreinte + ' ' + b64(sig) });
       dire('Go envoyé : le livreur vérifie.');
     } catch (e) {
@@ -616,7 +654,7 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
   function montrerPaquet(ch, cat) {
     var o = ch.o;
     $('titre').textContent = '📦 Paquet de ' + o.lots.length + (o.lots.length > 1 ? ' lots' : ' lot') + ' à mettre en ligne';
-    $('aide').textContent = 'Lis toute la liste : un seul Face ID signe exactement le texte ci-dessous, pour tout le paquet, une seule fois. Ensuite, 3 min pour annuler. La chaîne range les lots : ceux qui touchent les mêmes fichiers passent après ceux dont ils dépendent ; un lot qui ne passe plus s’arrête seul.';
+    $('aide').textContent = 'Le texte entier est dans le message du Poste. Un seul Face ID signe ce paquet, une seule fois. Ensuite, 3 min pour annuler.';
     var s = $('dossier');
     s.querySelector('dl').hidden = true;
     var ol = document.createElement('ol');
@@ -627,39 +665,30 @@ small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
     });
     s.insertBefore(ol, s.firstChild);
     s.querySelector('details').hidden = true;
-    var pre = document.createElement('pre');
-    pre.id = 'texte-paquet';
-    pre.textContent = ch.texte;
-    var tp = document.createElement('p');
-    tp.textContent = 'Texte exact signé (entier) :';
-    s.appendChild(tp);
-    s.appendChild(pre);
     blocCode(s, 'À signer avant', [heure(o.fin)]);
-    sha256(ch.texte).then(function (e) { blocCode(s, 'Empreinte', [groupes(e)]); ch.empreinte = e; s.hidden = false; agir.hidden = false; direct(function () { signerPaquet(ch); }); });
-    agir.textContent = '✅ Tout mettre en ligne avec Face ID';
-    agir.addEventListener('click', function () { signerPaquet(ch); });
+    sha256(ch.texte).then(function (e) { ch.empreinte = e; empreinteMontree(s, e); s.hidden = false; plein('✅ Signer (Face ID)'); direct(function () { signerPaquet(ch); }); });
+    agir.addEventListener('click', appui(function () { signerPaquet(ch); }));
     if (cat) navigation(cat, -1);
   }
   async function signerPaquet(ch) {
     if (occupe || parti) return;
     occupe = true;
-    agir.disabled = true;
     try {
       if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('Le paquet a expiré : rien n’est signé.');
-      var montre = $('texte-paquet');
-      if (!montre || montre.textContent !== ch.texte || (await sha256(montre.textContent)) !== ch.empreinte) throw faute('Le texte montré n’est pas le texte du paquet : rien n’est signé.');
+      if (!(await montreeJuste(ch))) throw faute('L’empreinte montrée n’est pas celle du paquet : rien n’est signé.');
       if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
       var cle = await lireCle();
       if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé.');
       dire('Face ID…');
       var jeton = await faceId('Paquet ' + ch.o.paquet + ' : ' + ch.o.lots.length + ' lots');
       if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
-      var octets = te.encode(montre.textContent);
+      var octets = te.encode(ch.texte);
       var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
       if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
       var empreinte = await sha256(octets);
       if (empreinte !== ch.empreinte) throw faute('Le texte a changé pendant le Face ID : rien n’est envoyé.');
       parti = true;
+      agir.disabled = true;
       envoi('web_app_data_send', { data: 'paquet-go/v1 ' + empreinte + ' ' + b64(sig) });
       dire('Paquet envoyé : le livreur vérifie, puis met les lots en ligne dans l’ordre.');
     } catch (e) {

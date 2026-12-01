@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-w/dkls+nwXfxO6ztTbJMdtK9b3fyy/mx7JhhZ/YUYhM='; style-src 'sha256-haKVV5SntIot1AaBlT6zWomgjrzEXpvGd3hw5IPoEjs='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Signature du Poste</title>
+<style>:root { color-scheme: light dark; --fond: #ffffff; --texte: #111111; --doux: #5f6368; --bord: #c4c7cc; --bouton: #2481cc; --carte: #f4f6f8; }
+@media (prefers-color-scheme: dark) { :root { --fond: #17212b; --texte: #f5f5f5; --doux: #a3acb5; --bord: #3a4a5a; --bouton: #5288c1; --carte: #1f2c3a; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 24px 20px; background: var(--fond); color: var(--texte); font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+h1 { font-size: 22px; margin: 0 0 8px; }
+p { margin: 0 0 16px; color: var(--doux); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 12px; padding: 14px; background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; }
+dt { color: var(--doux); }
+dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#commit, #empreinte, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+ul { margin: 0 0 12px; padding-left: 22px; }
+li { margin: 2px 0; }
+details { margin: 0 0 8px; color: var(--doux); font-size: 15px; }
+pre { margin: 8px 0 0; padding: 10px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--bord); border-radius: 8px; color: var(--texte); }
+.empreinte { font-size: 22px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; text-align: center; color: var(--texte); padding: 14px; border: 2px solid var(--bord); border-radius: 12px; }
+button { width: 100%; margin-top: 16px; padding: 14px; font-size: 17px; font-weight: 600; color: #fff; background: var(--bouton); border: 0; border-radius: 12px; }
+button:disabled { opacity: 0.5; }
+button.second { background: transparent; color: var(--bouton); border: 2px solid var(--bord); }
+#msg { min-height: 1.4em; margin: 12px 0 0; font-weight: 600; color: var(--texte); }
+#catalogue { list-style: none; padding: 0; }
+#catalogue button { margin-top: 8px; text-align: left; }
+#catalogue span { font-weight: 400; font-size: 15px; color: var(--doux); }
+ol { margin: 0 0 12px; padding-left: 22px; }
+small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
+</style>
+</head>
+<body>
+<h1 id="titre">✍️ Signature du Poste</h1>
+<p id="aide"></p>
+<section id="dossier" hidden>
+<dl>
+<dt id="l-lot">Lot</dt><dd id="lot"></dd>
+<dt>Commit</dt><dd id="commit"></dd>
+<dt id="l-demande">Demande</dt><dd id="demande"></dd>
+<dt>Nuit</dt><dd id="nuit"></dd>
+<dt>À signer avant</dt><dd id="avant"></dd>
+</dl>
+<ul id="resume"></ul>
+<details><summary>Texte exact signé</summary><pre id="texte"></pre></details>
+</section>
+<section id="enrol" hidden>
+<p>Empreinte de la clé de ce téléphone (à comparer avec celle lue sur le serveur) :</p>
+<p id="empreinte" class="empreinte"></p>
+</section>
+<button id="agir" type="button" hidden></button>
+<button id="second" type="button" class="second" hidden></button>
+<p id="msg" role="status" aria-live="polite"></p>
+<small>La clé reste dans ce téléphone : elle ne peut pas en sortir. Seule la signature part au Poste.</small>
+<script>(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var msg = $('msg'), agir = $('agir'), second = $('second');
+  var HORS = 'Ouvre cette page par un bouton du Poste, dans Telegram.';
+  var BASE = 'poste-signature', RANGEE = 'cles', NOM = 'dossier';
+  var DELAI_MS = 15 * 60 * 1000;
+  var occupe = false, parti = false, cleMontree = false;
+  // CORRECTION-1 (un seul geste) : Face ID part dès que la carte est montrée en entier, sans second toucher ; refusé ou
+  // annulé, le bouton reste pour réessayer. Une seule fois par page.
+  // CORRECTION-2 (I-1) : jamais pour une carte ouverte depuis le catalogue (`i` dans l'adresse) : la liste ne montre que le
+  // titre, et « Décision suivante » ne désigne aucune carte ; là, c'est le toucher sur le bouton de la carte qui signe.
+  var directPris = false;
+  function direct(fn) {
+    if (directPris || new URLSearchParams(location.search).has('i')) return;
+    directPris = true;
+    if (document.readyState === 'complete') setTimeout(fn, 0); else window.addEventListener('load', function () { setTimeout(fn, 0); });
+  }
+  var SECOURS_DOSSIER = 'Tu peux signer à la phrase au terminal.', SECOURS_GO = 'Sur la carte : « Face ID ne marche pas ? Utiliser le code ».';
+  var SECOURS_AU_GO = 'Signe le dossier à la phrase au terminal : la fiche suivante aura le code en secours.';
+  var secours = SECOURS_DOSSIER;
+  var te = new TextEncoder();
+
+  function dire(t) { msg.textContent = t; }
+  function ErreurPoste(t) { this.message = t; }
+  function faute(t) { return new ErreurPoste(t); }
+  function texteErreur(e) {
+    if (e instanceof ErreurPoste) return e.message;
+    return 'Échec (' + (e && e.name ? e.name : 'erreur') + ') : rien n’est envoyé. ' + secours;
+  }
+
+  function pont() {
+    var p = window.TelegramWebviewProxy;
+    if (p && typeof p.postEvent === 'function') return function (t, d) { p.postEvent(t, JSON.stringify(d)); };
+    var x = window.external;
+    if (x && 'notify' in x) return function (t, d) { x.notify(JSON.stringify({ eventType: t, eventData: d })); };
+    if (window.parent !== window) return function (t, d) { window.parent.postMessage(JSON.stringify({ eventType: t, eventData: d }), 'https://web.telegram.org'); };
+    return null;
+  }
+  var envoi = pont();
+
+  var attentes = {};
+  function recevoir(type, d) { var f = attentes[type]; if (f) { delete attentes[type]; f(d && typeof d === 'object' ? d : {}); } }
+  window.Telegram = window.Telegram || {};
+  window.Telegram.WebView = window.Telegram.WebView || {};
+  window.Telegram.WebView.receiveEvent = recevoir;
+  window.TelegramGameProxy = { receiveEvent: recevoir };
+  window.TelegramGameProxy_receiveEvent = recevoir;
+  function demander(type, donnees, attendu, delai) {
+    return new Promise(function (ok, non) {
+      var fini = false;
+      attentes[attendu] = function (d) { if (!fini) { fini = true; ok(d); } };
+      setTimeout(function () { if (!fini) { fini = true; delete attentes[attendu]; non(faute('Telegram ne répond pas (Face ID) : rien n’est envoyé.')); } }, delai);
+      envoi(type, donnees);
+    });
+  }
+
+  async function accesFaceId(raison) {
+    var i = await demander('web_app_biometry_get_info', {}, 'biometry_info_received', 10000);
+    if (!i.available) throw faute('Face ID n’est pas offert par Telegram ici : rien n’est envoyé. ' + secours);
+    if (!i.access_granted) {
+      i = await demander('web_app_biometry_request_access', { reason: raison }, 'biometry_info_received', 120000);
+      if (!i.access_granted) throw faute('Face ID refusé pour le Poste : rien n’est fait.');
+    }
+  }
+  async function faceId(raison) {
+    await accesFaceId(raison);
+    var r = await demander('web_app_biometry_request_auth', { reason: raison }, 'biometry_auth_requested', 120000);
+    if (r.status !== 'authorized' || typeof r.token !== 'string' || r.token === '') throw faute('Face ID non validé : rien n’est envoyé. ' + secours);
+    return r.token;
+  }
+  async function poserJeton(jeton) {
+    var r = await demander('web_app_biometry_update_token', { token: jeton, reason: 'Enrôler ce téléphone pour le Poste' }, 'biometry_token_updated', 120000);
+    if (r.status !== 'updated') throw faute('Face ID : le jeton n’a pas été rangé. Rien n’est enrôlé.');
+  }
+
+  function ouvrirBase() {
+    return new Promise(function (ok, non) {
+      var q = indexedDB.open(BASE, 1);
+      q.onupgradeneeded = function () { q.result.createObjectStore(RANGEE); };
+      q.onsuccess = function () { ok(q.result); };
+      q.onerror = function () { non(q.error); };
+    });
+  }
+  async function lireCle() {
+    var db = await ouvrirBase();
+    return new Promise(function (ok, non) {
+      var q = db.transaction(RANGEE, 'readonly').objectStore(RANGEE).get(NOM);
+      q.onsuccess = function () { ok(q.result || null); };
+      q.onerror = function () { non(q.error); };
+    });
+  }
+  async function rangerCle(v, remplacer) {
+    var db = await ouvrirBase();
+    return new Promise(function (ok, non) {
+      var tx = db.transaction(RANGEE, 'readwrite');
+      var st = tx.objectStore(RANGEE);
+      if (remplacer) st.put(v, NOM); else st.add(v, NOM);
+      tx.oncomplete = function () { ok(); };
+      tx.onerror = function () { non(faute('Une clé existe déjà sur ce téléphone : rien n’est remplacé.')); };
+    });
+  }
+
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function b64(buf) { var s = ''; new Uint8Array(buf).forEach(function (b) { s += String.fromCharCode(b); }); return btoa(s); }
+  async function sha256(t) { return hex(await crypto.subtle.digest('SHA-256', typeof t === 'string' ? te.encode(t) : t)); }
+  function groupes(e) { return e.replace(/(.{4})(?=.)/g, '$1 '); }
+
+  var CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+  function dateExacte(x) {
+    if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)) return false;
+    var t = new Date(x);
+    return !isNaN(t.getTime()) && t.toISOString() === x;
+  }
+  function lireCharge(c) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > 1500 || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    var o;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'commit,demande,lot,nuit,resume,signe_le,v') return null;
+    if (o.v !== 1 || typeof o.lot !== 'string' || !/^[a-z0-9][a-z0-9.-]{0,39}$/.test(o.lot) || typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit)) return null;
+    if (typeof o.demande !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(o.demande) || !dateExacte(o.nuit) || !dateExacte(o.signe_le)) return null;
+    if (!Array.isArray(o.resume) || o.resume.length < 1 || o.resume.length > 8) return null;
+    if (o.resume.some(function (l) { return typeof l !== 'string' || l.length < 1 || l.length > 120 || CONTROLE.test(l); })) return null;
+    var texte = ['dossier-go/v2', 'commit ' + o.commit, 'demande ' + o.demande, 'controle_lourd VERT', 'nuit ' + o.nuit + ' vert', 'signe_le ' + o.signe_le].join('\n');
+    return { o: o, texte: texte };
+  }
+  var CLES_GO = 'ajouts,commit,commits_total,demande,dossier,fiche,fichiers,fin,lot,mode,nuit,retraits,schema,titre,v,version,zones';
+  var CLES_GO_UNIQUE = 'ajouts,base,commit,commits_total,demande,dossier,fiche,fichiers,fin,lot,mode,nuit,retraits,schema,titre,unique,v,version,zones';
+  function entier(x) { return typeof x === 'number' && isFinite(x) && Math.floor(x) === x && x >= 0 && x <= 100000000; }
+  function lireChargeGo(c) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > 1500 || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    var o;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var cles = Object.keys(o).sort().join(',');
+    if (cles !== CLES_GO && cles !== CLES_GO_UNIQUE) return null;
+    if (o.v !== 1 || o.mode !== 'go' || typeof o.lot !== 'string' || !/^[a-z0-9][a-z0-9.-]{0,39}$/.test(o.lot) || typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit)) return null;
+    if (typeof o.demande !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(o.demande) || !entier(o.version) || o.version < 1 || o.version > 9999999) return null;
+    if (typeof o.fiche !== 'string' || !/^[0-9a-f]{64}$/.test(o.fiche) || !dateExacte(o.nuit) || typeof o.fin !== 'string' || isNaN(Date.parse(o.fin))) return null;
+    if (!entier(o.fichiers) || !entier(o.ajouts) || !entier(o.retraits) || !entier(o.commits_total) || (o.schema !== 'oui' && o.schema !== 'non') || (o.dossier !== 'vert' && o.dossier !== 'au_go')) return null;
+    if (!Array.isArray(o.zones) || o.zones.length > 5 || o.zones.some(function (z) { return typeof z !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(z); })) return null;
+    if (typeof o.titre !== 'string' || o.titre.length > 90 || CONTROLE.test(o.titre)) return null;
+    var texte = ['go-faceid/v1', 'commit ' + o.commit, 'demande ' + o.demande, 'version ' + o.version, 'fiche ' + o.fiche, 'controle_lourd VERT', 'nuit ' + o.nuit + ' vert'].join('\n');
+    if (cles === CLES_GO_UNIQUE) {
+      var u = o.unique;
+      if (!u || typeof u !== 'object' || Array.isArray(u) || Object.keys(u).sort().join(',') !== 'dossier,jusqu,migrations') return null;
+      if (!entier(o.base) || o.base > 10) return null;
+      if (typeof u.dossier !== 'string' || !/^[0-9a-f]{64}$/.test(u.dossier) || typeof u.migrations !== 'string' || !/^[0-9a-f]{64}$/.test(u.migrations) || !dateExacte(u.jusqu)) return null;
+      texte = ['go-unique/v1', 'commit ' + o.commit, 'demande ' + o.demande, 'version ' + o.version, 'fiche ' + o.fiche, 'dossier ' + u.dossier, 'migrations ' + u.migrations, 'controle_lourd VERT', 'nuit ' + o.nuit + ' vert', 'jusqu ' + u.jusqu].join('\n');
+    }
+    return { o: o, texte: texte };
+  }
+
+  function heure(iso) { return new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  function lignesGo(o) {
+    if (o.unique) {
+      return ['Dossier : empreinte ' + o.unique.dossier.slice(0, 12) + ' (signé par ce même Face ID)', 'Migrations : empreinte ' + o.unique.migrations.slice(0, 12) + ' (relues par le livreur avant l’envoi)',
+        'Ajouts en base : ' + (o.base === 0 ? 'aucun' : o.base + (o.base > 1 ? ' migrations' : ' migration')),
+        'Carte ' + o.demande + ', version ' + o.version, 'Valable jusqu’au ' + heure(o.unique.jusqu)];
+    }
+    return [o.dossier === 'au_go' ? 'Dossier : signé par ce même Face ID' : 'Dossier : déjà signé', 'Carte ' + o.demande + ', version ' + o.version];
+  }
+
+  function montrerDossier(ch) {
+    $('titre').textContent = '✍️ Dossier de go à signer';
+    $('aide').textContent = 'Tu signes le commit et la demande montrés. Le lot et le résumé ne sont pas signés : au Go, la fiche du livreur fait foi. Signer demande Face ID, puis la signature part au Poste.';
+    $('lot').textContent = ch.o.lot;
+    $('commit').textContent = ch.o.commit.slice(0, 12);
+    $('demande').textContent = ch.o.demande;
+    $('nuit').textContent = heure(ch.o.nuit);
+    $('avant').textContent = heure(new Date(Date.parse(ch.o.signe_le) + DELAI_MS).toISOString());
+    var ul = $('resume');
+    ch.o.resume.forEach(function (l) { var li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
+    $('texte').textContent = ch.texte;
+    $('dossier').hidden = false;
+    agir.textContent = 'Signer avec Face ID';
+    agir.hidden = false;
+    agir.addEventListener('click', function () { signer(ch); });
+    direct(function () { signer(ch); });
+  }
+
+  async function signer(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : signe à la phrase au terminal.');
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : enrôle-le d’abord, ou signe à la phrase au terminal.');
+      dire('Face ID…');
+      var jeton = await faceId('Signer le dossier ' + ch.o.lot + ' (' + ch.o.commit.slice(0, 12) + ')');
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(ch.texte);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(ch.texte);
+      parti = true;
+      envoi('web_app_data_send', { data: 'dossier-telephone/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Signature envoyée au Poste.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  function montrerGo(ch) {
+    var o = ch.o;
+    $('titre').textContent = '✅ Go avec Face ID';
+    $('aide').textContent = o.unique
+      ? 'Regarde la fiche du livreur, puis Face ID : un seul geste signe le dossier ET le Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.'
+      : 'Regarde la fiche du livreur, puis Face ID : c’est ton Go, pour cette carte et cette fiche, une seule fois. Ensuite, 3 min pour annuler.';
+    $('l-lot').textContent = 'Lot';
+    $('lot').textContent = o.lot + (o.titre ? ' : ' + o.titre : '');
+    $('commit').textContent = o.commit.slice(0, 12);
+    $('l-demande').textContent = 'Fiche';
+    $('demande').textContent = o.fichiers + (o.fichiers > 1 ? ' fichiers' : ' fichier') + ' · +' + o.ajouts + ' −' + o.retraits + ' · ' + o.commits_total + (o.commits_total > 1 ? ' commits' : ' commit') + ' · schéma ' + (o.schema === 'oui' ? 'changé' : 'inchangé') + ' · zones : ' + (o.zones.length ? o.zones.join(', ') : 'aucune');
+    $('nuit').textContent = heure(o.nuit);
+    $('avant').textContent = heure(o.fin);
+    var ul = $('resume');
+    lignesGo(o).forEach(function (l) { var li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
+    $('texte').textContent = ch.texte;
+    $('dossier').hidden = false;
+    agir.textContent = '✅ Go avec Face ID';
+    agir.hidden = false;
+    agir.addEventListener('click', function () { mettreEnLigne(ch); });
+    direct(function () { mettreEnLigne(ch); });
+  }
+
+  async function mettreEnLigne(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('La fiche a expiré : rien n’est signé. Le Poste en montrera une nouvelle.');
+      if (ch.o.unique && !(Date.parse(ch.o.unique.jusqu) > Date.now())) throw faute('La carte a expiré : rien n’est signé.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé. ' + secours);
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé. ' + secours);
+      dire('Face ID…');
+      var jeton = await faceId('Go pour ' + ch.o.lot + ' (' + ch.o.commit.slice(0, 12) + ')');
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(ch.texte);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(ch.texte);
+      parti = true;
+      envoi('web_app_data_send', { data: 'go-faceid/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Go envoyé : le livreur vérifie.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  function montrerCle(cle) {
+    return sha256(Uint8Array.from(atob(cle.publique_b64), function (x) { return x.charCodeAt(0); })).then(function (e) {
+      $('empreinte').textContent = groupes(e.slice(0, 16));
+      $('enrol').hidden = false;
+      cleMontree = true;
+      agir.textContent = 'Envoyer la clé publique au Poste';
+      second.textContent = 'Remplacer la clé (Face ID)';
+      agir.hidden = false;
+      second.hidden = false;
+    });
+  }
+
+  async function creer(remplacer) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    second.disabled = true;
+    try {
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici.');
+      var avant = await lireCle();
+      if (remplacer) {
+        if (!avant) throw faute('Aucune clé à remplacer.');
+        dire('Face ID…');
+        if ((await sha256(await faceId('Remplacer la clé du Poste'))) !== avant.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est remplacé.');
+      } else {
+        if (avant) throw faute('Une clé existe déjà sur ce téléphone : rien n’est remplacé.');
+        dire('Face ID…');
+        await accesFaceId('Enrôler ce téléphone pour le Poste');
+      }
+      var paire = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
+      if (paire.privateKey.extractable) throw faute('Clé exportable : refusée.');
+      var brut = await crypto.subtle.exportKey('raw', paire.publicKey);
+      var jeton = hex(crypto.getRandomValues(new Uint8Array(32)));
+      await poserJeton(jeton);
+      var cle = { privee: paire.privateKey, publique: paire.publicKey, publique_b64: b64(brut), jeton: await sha256(jeton) };
+      await rangerCle(cle, remplacer);
+      await montrerCle(cle);
+      dire('Clé créée. Note l’empreinte, puis envoie la clé publique au Poste.');
+    } catch (e) {
+      dire(texteErreur(e));
+    } finally {
+      occupe = false;
+      agir.disabled = false;
+      second.disabled = false;
+    }
+  }
+
+  async function envoyerCle() {
+    if (occupe || parti) return;
+    var cle = await lireCle();
+    if (!cle) { dire('Aucune clé sur ce téléphone.'); return; }
+    parti = true;
+    envoi('web_app_data_send', { data: 'dossier-telephone-cle/v1 ' + cle.publique_b64 });
+    dire('Clé publique envoyée au Poste.');
+  }
+
+  async function montrerEnrolement() {
+    $('titre').textContent = '🔑 Enrôler ce téléphone';
+    $('aide').textContent = 'Une clé est créée dans ce téléphone, sans pouvoir en sortir. Seule sa partie publique part au Poste.';
+    agir.addEventListener('click', function () { if (cleMontree) envoyerCle(); else creer(false); });
+    second.addEventListener('click', function () { creer(true); });
+    var cle = window.indexedDB ? await lireCle().catch(function () { return null; }) : null;
+    if (cle) { await montrerCle(cle); return; }
+    agir.textContent = 'Créer la clé (Face ID)';
+    agir.hidden = false;
+  }
+
+  var SECOURS_REGLAGES = 'Les réglages ne se signent qu’ici, au Face ID : rien n’est changé.';
+  var TYPES_REGLAGES = ['sujet_ajout', 'sujet_retrait', 'competence_installer', 'plafond', 'retour'];
+  var RESERVEES = /^(reglages-hermes\/|demande |type |retour de |application : |fichier |jusqu )/;
+  var DEDANS = /.(fichier (config\.yaml|hermes\.env|freins\.conf|gere\/|competences-externes\/)|application : (relu |lu |redémarrage )|jusqu \d|reglages-hermes\/v)/;
+  var APPLICATION = /^application : (relu par Hermès |lu par les portes |redémarrage propre )/;
+  var FICHIER = /^fichier (config\.yaml|hermes\.env|freins\.conf|gere\/config\.yaml|competences-externes\/[a-z0-9][a-z0-9-]{0,39}\/SKILL\.md) ([0-9a-f]{64}|absent) ([0-9a-f]{64}|absent)$/;
+  var INVISIBLE = '[\\p{C}\\p{Zl}\\p{Zp}\\u1680\\u2000-\\u200a\\u205f\\u3000\\u034f\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u3164\\uffa0\\u2800\\ufe00-\\ufe0f\\u{e0100}-\\u{e01ef}\\u{1d159}\\u{16fe4}]';
+  function lireChargeReglages(c, maintenant) {
+    var illisible = 'la charge est illisible';
+    if (typeof c !== 'string' || c.length === 0 || c.length > 1500 / 3 * 4 || c.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(c)) return illisible;
+    var u, texte, invisible, marques, accents, lettres;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      if (btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== c) return illisible;
+      u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      texte = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(u);
+    } catch (e) { return illisible; }
+    var e8 = te.encode(texte);
+    if (u.length > 1500 || e8.length !== u.length || e8.some(function (x, i) { return x !== u[i]; })) return illisible;
+    try {
+      invisible = new RegExp(INVISIBLE, 'u');
+      marques = new RegExp('\\p{M}{3}', 'u');
+      accents = new RegExp('\\p{M}', 'gu');
+      lettres = new RegExp('\\p{L}', 'gu');
+    } catch (e) { return 'ce téléphone ne sait pas lire cette carte'; }
+    var plie = function (x) { return x.normalize('NFKC').replace(accents, '').replace(lettres, function (z) { return z < '\u0080' ? z : '\u0001'; }); };
+    var souple = function (r) { return new RegExp(r.source.replace('\\d', '[0-9]{4}-').replace(/[a-zé]/g, function (z) { return '[' + z + '\\u0001]'; })); };
+    var reservees = souple(RESERVEES), dedans = souple(DEDANS);
+    if (texte.charAt(texte.length - 1) !== '\n') return 'le texte ne finit pas par un saut de ligne';
+    var l = texte.slice(0, -1).split('\n');
+    if (l.length < 6 || l.length > 24) return 'la carte a ' + l.length + ' lignes, il en faut de 6 à 24';
+    for (var n = 0; n < l.length; n++) {
+      if (/^[ \u00a0\u202f]*$/.test(l[n])) return 'ligne ' + (n + 1) + ' vide ou faite d’espaces';
+      if (Array.from(l[n]).length > 200) return 'ligne ' + (n + 1) + ' de plus de 200 signes';
+      if (invisible.test(l[n])) return 'ligne ' + (n + 1) + ' avec un caractère de contrôle ou invisible';
+      if (marques.test(l[n])) return 'ligne ' + (n + 1) + ' avec plus de deux accents empilés';
+    }
+    var d = /^demande ([0-9a-f]{16})$/.exec(l[1]), t = /^type ([a-z_]{1,30})$/.exec(l[2]);
+    if (l[0] !== 'reglages-hermes/v1') return 'ligne 1 autre que reglages-hermes/v1';
+    if (!d) return 'ligne 2 autre que « demande » et 16 signes hexadécimaux';
+    if (!t || TYPES_REGLAGES.indexOf(t[1]) < 0) return 'ligne 3 : type inconnu';
+    var k = 3;
+    if (t[1] === 'retour') {
+      var s = /^retour de ([0-9a-f]{16})$/.exec(l[3]);
+      if (!s || s[1] === d[1]) return 'ligne 4 autre que « retour de » et une autre demande';
+      k = 4;
+    }
+    var j = /^jusqu (.*)$/.exec(l[l.length - 1]);
+    if (!j || !dateExacte(j[1])) return 'dernière ligne autre que « jusqu » et une heure exacte';
+    if (!(Date.parse(j[1]) > maintenant)) return 'la carte a expiré ; demande une nouvelle carte au chef';
+    var a = -1;
+    for (n = k; n < l.length - 1; n++) {
+      var y = l[n].replace(/[\u00a0\u202f]/g, ' '), z = plie(y);
+      if (APPLICATION.test(l[n]) && a < 0) a = n;
+      else if (a < 0 && (RESERVEES.test(y) || DEDANS.test(y) || reservees.test(z) || dedans.test(z))) return 'ligne ' + (n + 1) + ' : son texte imite une ligne fichier, application, jusqu ou d’en-tête ; une nouvelle carte serait la même, dis-le au chef';
+      else if (a >= 0) {
+        var f = FICHIER.exec(l[n]);
+        if (!f || f[2] === f[3]) return 'ligne ' + (n + 1) + ' : pas une ligne fichier valable';
+      }
+    }
+    if (a < 0 || a === l.length - 2) return 'pas de ligne application juste avant les lignes fichier';
+    return { octets: u, lignes: l, demande: d[1], jusqu: j[1] };
+  }
+
+  function montrerReglages(ch) {
+    $('titre').textContent = '⚙️ Réglages d’Hermès à signer';
+    $('aide').textContent = 'Le chef propose ce changement de ses réglages. Lis toutes les lignes : Face ID signe exactement ce texte, pour la demande ' + ch.demande + ', une seule fois, avant le ' + heure(ch.jusqu) + '. Rien ne s’applique avant que la signature revienne au chef et que le serveur la vérifie.';
+    var pre = document.createElement('pre'), code = document.createElement('code');
+    code.textContent = ch.lignes.join('\n');
+    pre.appendChild(code);
+    document.body.insertBefore(pre, agir);
+    agir.textContent = 'Signer les réglages avec Face ID';
+    agir.hidden = false;
+    agir.addEventListener('click', function () { signerReglages(ch); });
+    direct(function () { signerReglages(ch); });
+  }
+
+  async function signerReglages(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(Date.parse(ch.jusqu) > Date.now())) throw faute('La carte a expiré : rien n’est signé. Demande une nouvelle carte au chef.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé. ' + secours);
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé. ' + secours);
+      dire('Face ID…');
+      var jeton = await faceId('Réglages d’Hermès, demande ' + ch.demande);
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, ch.octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, ch.octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(ch.octets);
+      parti = true;
+      envoi('web_app_data_send', { data: 'reglages-hermes/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Signature envoyée. Rien n’est encore appliqué : transmets au chef la réponse reçue ; le serveur vérifiera la signature avant d’appliquer.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  var q = new URLSearchParams(location.search);
+  if (envoi === null) { dire(HORS); return; }
+  var TYPES_ACTION = /^(sql_lire|sql_agir|vercel_lire|vercel_agir|shopify_lire|shopify_agir|psp_lire|psp_agir)$/;
+  var CLES_ACTION = 'argent,cible,demande,effet,fin,mode,op,plan,prepare,type,v';
+  function lireChargeAction(c) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > 1500 || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    var o;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== CLES_ACTION) return null;
+    if (o.v !== 2 || o.mode !== 'action' || typeof o.demande !== 'string' || !/^ap-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$/.test(o.demande)) return null;
+    if (typeof o.type !== 'string' || !TYPES_ACTION.test(o.type) || typeof o.op !== 'string' || !/^[a-z_]{1,30}$/.test(o.op)) return null;
+    if (o.cible !== null && (typeof o.cible !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(o.cible))) return null;
+    if (typeof o.plan !== 'string' || !/^[0-9a-f]{64}$/.test(o.plan) || !dateExacte(o.prepare) || !dateExacte(o.fin)) return null;
+    var a = o.argent;
+    if (a !== null) {
+      if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join(',') !== 'beneficiaire,devise,montant_centimes') return null;
+      if (!entier(a.montant_centimes) || a.montant_centimes < 1 || a.montant_centimes > 50000 || typeof a.devise !== 'string' || !/^[A-Z]{3}$/.test(a.devise)) return null;
+      if (typeof a.beneficiaire !== 'string' || !/^[A-Za-z0-9._@:-]{1,80}$/.test(a.beneficiaire)) return null;
+    }
+    if (!Array.isArray(o.effet) || o.effet.length < 1 || o.effet.length > 12) return null;
+    if (o.effet.some(function (l) { return typeof l !== 'string' || l.length < 1 || l.length > 120 || CONTROLE.test(l); })) return null;
+    var tete = ['action-prod/v2', 'demande ' + o.demande, 'type ' + o.type + ' ' + o.op, 'cible ' + (o.cible === null ? '-' : o.cible), 'plan ' + o.plan];
+    var queue = [a === null ? 'argent aucun' : 'argent ' + a.montant_centimes + ' ' + a.devise + ' ' + a.beneficiaire, 'prepare ' + o.prepare];
+    return { o: o, tete: tete, queue: queue, texte: null };
+  }
+  async function texteAction(ch) {
+    return ch.tete.concat(['effet ' + (await sha256(ch.o.effet.join('\n')))], ch.queue).join('\n');
+  }
+  function blocCode(parent, titre, lignes) {
+    var p = document.createElement('p');
+    p.textContent = titre;
+    parent.appendChild(p);
+    var pre = document.createElement('pre');
+    pre.textContent = lignes.join('\n');
+    parent.appendChild(pre);
+  }
+  async function montrerAction(ch) {
+    var o = ch.o;
+    try {
+      ch.texte = await texteAction(ch);
+    } catch (e) {
+      dire('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
+      return;
+    }
+    $('titre').textContent = o.argent ? '💶 Argent à signer' : '🛠️ Action de prod à signer';
+    $('aide').textContent = 'Chaque bloc ci-dessous vient de l’essai, montré tel quel : aucun n’est un message pour toi. Face ID signe le texte exact, pour cette carte, une seule fois.';
+    var s = $('dossier');
+    s.querySelector('dl').hidden = true;
+    if (o.argent) blocCode(s, 'Montant et bénéficiaire', [(o.argent.montant_centimes / 100).toFixed(2) + ' ' + o.argent.devise + ' → ' + o.argent.beneficiaire]);
+    blocCode(s, 'Effet mesuré par l’essai', o.effet);
+    blocCode(s, 'Texte exact signé', ch.texte.split('\n'));
+    blocCode(s, 'À signer avant', [heure(o.fin)]);
+    s.hidden = false;
+    agir.textContent = 'Signer avec Face ID';
+    agir.hidden = false;
+    agir.addEventListener('click', function () { signerAction(ch); });
+    direct(function () { signerAction(ch); });
+  }
+  async function signerAction(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('La carte a expiré : rien n’est signé.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé.');
+      dire('Face ID…');
+      var jeton = await faceId('Action ' + ch.o.type + ' ' + ch.o.op);
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(ch.texte);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(ch.texte);
+      parti = true;
+      envoi('web_app_data_send', { data: 'action-telephone/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Signature envoyée.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  // TRAIN-PAQUET-SRV2 P3 (a) : le paquet paquet-go/v1. Formes fermées (celles de srv1 : 1 à 10 lots, nom, tête, fichiers,
+  // couleur) ; le texte est refait ici, montré ENTIER, et Face ID signe le texte montré, une seule signature pour le paquet.
+  var CLES_PAQUET = 'commit,fin,lots,main,mode,paquet,v';
+  function lireB64Json(c, max) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > max || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+  }
+  function lireChargePaquet(c) {
+    var o = lireB64Json(c, 3000);
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== CLES_PAQUET) return null;
+    if (o.v !== 1 || o.mode !== 'paquet' || typeof o.paquet !== 'string' || !/^p[0-9]{10}$/.test(o.paquet) || !dateExacte(o.fin)) return null;
+    if (typeof o.main !== 'string' || !/^[0-9a-f]{40}$/.test(o.main) || typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit) || o.main === o.commit) return null;
+    if (!Array.isArray(o.lots) || o.lots.length < 1 || o.lots.length > 10) return null;
+    var vus = {}, lignes = ['paquet-go/v1', 'paquet ' + o.paquet, 'main ' + o.main, 'commit ' + o.commit, 'lots ' + o.lots.length];
+    for (var i = 0; i < o.lots.length; i++) {
+      var x = o.lots[i];
+      if (!Array.isArray(x) || x.length !== 4 || typeof x[0] !== 'string' || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(x[0]) || vus[x[0]]) return null;
+      if (typeof x[1] !== 'string' || !/^[0-9a-f]{40}$/.test(x[1]) || !entier(x[2]) || x[2] < 1 || x[2] > 60 || x[3] !== (x[2] <= 15 ? 'vert' : 'jaune')) return null;
+      vus[x[0]] = true;
+      lignes.push('lot ' + x[0] + ' tete ' + x[1] + ' fichiers ' + x[2] + ' risque ' + x[3]);
+    }
+    return { o: o, texte: lignes.join('\n') + '\n' };
+  }
+  function montrerPaquet(ch, cat) {
+    var o = ch.o;
+    $('titre').textContent = '📦 Paquet de ' + o.lots.length + (o.lots.length > 1 ? ' lots' : ' lot') + ' à mettre en ligne';
+    $('aide').textContent = 'Lis toute la liste : un seul Face ID signe exactement le texte ci-dessous, pour tout le paquet, une seule fois. Ensuite, 3 min pour annuler. La chaîne range les lots : ceux qui touchent les mêmes fichiers passent après ceux dont ils dépendent ; un lot qui ne passe plus s’arrête seul.';
+    var s = $('dossier');
+    s.querySelector('dl').hidden = true;
+    var ol = document.createElement('ol');
+    o.lots.forEach(function (x) {
+      var li = document.createElement('li');
+      li.textContent = (x[3] === 'vert' ? '🟢 ' : '🟡 ') + x[0] + ' · tête ' + x[1].slice(0, 12) + ' · ' + x[2] + (x[2] > 1 ? ' fichiers' : ' fichier') + ' · ' + x[3];
+      ol.appendChild(li);
+    });
+    s.insertBefore(ol, s.firstChild);
+    s.querySelector('details').hidden = true;
+    var pre = document.createElement('pre');
+    pre.id = 'texte-paquet';
+    pre.textContent = ch.texte;
+    var tp = document.createElement('p');
+    tp.textContent = 'Texte exact signé (entier) :';
+    s.appendChild(tp);
+    s.appendChild(pre);
+    blocCode(s, 'À signer avant', [heure(o.fin)]);
+    sha256(ch.texte).then(function (e) { blocCode(s, 'Empreinte', [groupes(e)]); ch.empreinte = e; s.hidden = false; agir.hidden = false; direct(function () { signerPaquet(ch); }); });
+    agir.textContent = '✅ Tout mettre en ligne avec Face ID';
+    agir.addEventListener('click', function () { signerPaquet(ch); });
+    if (cat) navigation(cat, -1);
+  }
+  async function signerPaquet(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(Date.parse(ch.o.fin) > Date.now())) throw faute('Le paquet a expiré : rien n’est signé.');
+      var montre = $('texte-paquet');
+      if (!montre || montre.textContent !== ch.texte || (await sha256(montre.textContent)) !== ch.empreinte) throw faute('Le texte montré n’est pas le texte du paquet : rien n’est signé.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé.');
+      dire('Face ID…');
+      var jeton = await faceId('Paquet ' + ch.o.paquet + ' : ' + ch.o.lots.length + ' lots');
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(montre.textContent);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(octets);
+      if (empreinte !== ch.empreinte) throw faute('Le texte a changé pendant le Face ID : rien n’est envoyé.');
+      parti = true;
+      envoi('web_app_data_send', { data: 'paquet-go/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Paquet envoyé : le livreur vérifie, puis met les lots en ligne dans l’ordre.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
+  // TRAIN-PAQUET-SRV2 P3 (b) : le catalogue. Plusieurs cartes en liste (titre, ce que ça fait, couleur) ; un toucher ouvre une
+  // carte avec SON Face ID ; « Décision suivante » passe à la carte d'après ; « Tout mettre en ligne » ouvre le paquet,
+  // seulement si ses lots sont EXACTEMENT les cartes vertes de ce paquet (jamais une carte d'argent ou de migration).
+  var CLES_CAT = 'cartes,fin,mode,paquet,v', CLES_CARTE_CAT = 'couleur,fait,lot,ouvrir,paquet,sorte,titre';
+  var OUVRIR = { g: lireChargeGo, a: lireChargeAction, d: lireCharge };
+  function texteCourt(x, max) { return typeof x === 'string' && x.length >= 1 && x.length <= max && !CONTROLE.test(x); }
+  function lireCatalogue(c) {
+    var o = lireB64Json(c, 12000);
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== CLES_CAT) return null;
+    if (o.v !== 1 || o.mode !== 'catalogue' || !dateExacte(o.fin) || !Array.isArray(o.cartes) || o.cartes.length < 1 || o.cartes.length > 12) return null;
+    var paquet = o.paquet === null ? null : lireChargePaquet(o.paquet);
+    if (o.paquet !== null && paquet === null) return null;
+    for (var i = 0; i < o.cartes.length; i++) {
+      var k = o.cartes[i];
+      if (!k || typeof k !== 'object' || Array.isArray(k) || Object.keys(k).sort().join(',') !== CLES_CARTE_CAT) return null;
+      if (!texteCourt(k.titre, 90) || !texteCourt(k.fait, 160) || ['vert', 'jaune', 'rouge'].indexOf(k.couleur) < 0 || ['carte', 'argent', 'migration'].indexOf(k.sorte) < 0) return null;
+      if (typeof k.lot !== 'string' || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(k.lot) || (k.paquet !== null && (paquet === null || k.paquet !== paquet.o.paquet))) return null;
+      var t = k.ouvrir && typeof k.ouvrir === 'object' && !Array.isArray(k.ouvrir) ? Object.keys(k.ouvrir) : [];
+      if (t.length !== 1 || !OUVRIR.hasOwnProperty(t[0]) || OUVRIR[t[0]](k.ouvrir[t[0]]) === null) return null;
+      k.type = t[0];
+    }
+    return { o: o, brut: c, paquet: paquet };
+  }
+  // « Tout » : les lots du paquet = les cartes vertes de ce paquet, une à une, dans n'importe quel ordre (CORRECTION-1 : le
+  // patron n'impose aucun ordre ; le paquet signé garde l'ordre de la chaîne) ; une carte d'argent ou de migration qui se
+  // dit du paquet, ou une carte non verte : pas de « Tout ».
+  function toutPossible(cat) {
+    if (cat.paquet === null) return false;
+    var membres = cat.o.cartes.filter(function (k) { return k.paquet !== null; });
+    if (membres.some(function (k) { return k.sorte !== 'carte' || k.couleur !== 'vert'; })) return false;
+    return membres.map(function (k) { return k.lot; }).sort().join(',') === cat.paquet.o.lots.map(function (x) { return x[0]; }).sort().join(',');
+  }
+  function aller(cat, param, valeur, i) {
+    var s = '?' + param + '=' + valeur + '&k=' + cat.brut + (i >= 0 ? '&i=' + i : '');
+    location.assign(location.pathname + s + location.hash);
+  }
+  function navigation(cat, i) {
+    var n = document.createElement('button');
+    n.type = 'button';
+    n.className = 'second';
+    n.id = 'suivante';
+    var j = i + 1;
+    if (j < cat.o.cartes.length) {
+      n.textContent = 'Décision suivante ›';
+      n.addEventListener('click', function () { var k = cat.o.cartes[j]; aller(cat, k.type, k.ouvrir[k.type], j); });
+    } else {
+      n.textContent = '‹ Retour à la liste';
+      n.addEventListener('click', function () { location.assign(location.pathname + '?k=' + cat.brut + location.hash); });
+    }
+    document.body.insertBefore(n, $('msg'));
+  }
+  function montrerCatalogue(cat) {
+    $('titre').textContent = '🗂️ ' + cat.o.cartes.length + (cat.o.cartes.length > 1 ? ' décisions attendent' : ' décision attend');
+    $('aide').textContent = 'Touche une carte pour la lire et la signer avec son propre Face ID. « Tout mettre en ligne » propose seulement les cartes vertes du paquet, d’un seul Face ID, sur l’écran du texte entier.';
+    var ul = document.createElement('ul');
+    ul.id = 'catalogue';
+    cat.o.cartes.forEach(function (k, i) {
+      var li = document.createElement('li'), b = document.createElement('button'), f = document.createElement('span');
+      b.type = 'button';
+      b.className = 'second carte';
+      b.textContent = ({ vert: '🟢 ', jaune: '🟡 ', rouge: '🔴 ' })[k.couleur] + k.titre + (k.sorte === 'carte' ? '' : k.sorte === 'argent' ? ' · 💶 argent : Face ID seul' : ' · 🗄️ migration : Face ID seul');
+      f.textContent = k.fait;
+      b.appendChild(document.createElement('br'));
+      b.appendChild(f);
+      b.addEventListener('click', function () { aller(cat, k.type, k.ouvrir[k.type], i); });
+      li.appendChild(b);
+      ul.appendChild(li);
+    });
+    document.body.insertBefore(ul, agir);
+    if (toutPossible(cat)) {
+      agir.textContent = '📦 Tout mettre en ligne (' + cat.paquet.o.lots.length + ' lots verts, un Face ID)';
+      agir.hidden = false;
+      agir.addEventListener('click', function () { aller(cat, 'p', cat.o.paquet, -1); });
+    }
+  }
+  function catalogueDe(q, param) {
+    if (!q.has('k')) return null;
+    var cat = lireCatalogue(q.get('k'));
+    if (cat === null) return null;
+    if (param === 'p') return cat.o.paquet === q.get('p') ? cat : null;
+    var i = Number(q.get('i'));
+    var k = Number.isInteger(i) && i >= 0 ? cat.o.cartes[i] : undefined;
+    return k && k.type === param && k.ouvrir[param] === q.get(param) ? { cat: cat, i: i } : null;
+  }
+
+  envoi('web_app_ready', {});
+  envoi('web_app_expand', {});
+  if (q.has('p') && !q.has('a') && !q.has('g') && !q.has('d') && !q.has('enrol') && !q.has('r')) {
+    var cp = lireChargePaquet(q.get('p'));
+    if (cp === null) dire('Paquet illisible ou hors forme : rien n’est montré, rien n’est signé.');
+    else montrerPaquet(cp, catalogueDe(q, 'p'));
+  } else if (q.has('k') && !q.has('a') && !q.has('g') && !q.has('d') && !q.has('enrol') && !q.has('r')) {
+    var ck = lireCatalogue(q.get('k'));
+    if (ck === null) dire('Catalogue illisible ou hors forme : rien à signer.');
+    else if (!(Date.parse(ck.o.fin) > Date.now())) dire('Le catalogue a expiré : le Poste en montrera un nouveau.');
+    else montrerCatalogue(ck);
+  } else if (q.has('a')) {
+    var ca = !q.has('g') && !q.has('d') && !q.has('enrol') ? lireChargeAction(q.get('a')) : null;
+    if (ca === null) dire('Carte illisible : rien à signer.');
+    else { montrerAction(ca); var na = catalogueDe(q, 'a'); if (na) navigation(na.cat, na.i); }
+  } else if (q.has('g') && !q.has('d') && !q.has('enrol')) {
+    var cg = lireChargeGo(q.get('g'));
+    secours = cg !== null && cg.o.dossier === 'au_go' ? SECOURS_AU_GO : SECOURS_GO;
+    if (cg === null) dire('Fiche illisible : rien à signer. Le secours est dit sur la carte.');
+    else { montrerGo(cg); var ng = catalogueDe(q, 'g'); if (ng) navigation(ng.cat, ng.i); }
+  } else if (q.has('d') && !q.has('enrol') && !q.has('g')) {
+    var ch = lireCharge(q.get('d'));
+    if (ch === null) dire('Dossier illisible : rien à signer. Demande une nouvelle carte.');
+    else { montrerDossier(ch); var nd = catalogueDe(q, 'd'); if (nd) navigation(nd.cat, nd.i); }
+  } else if (q.get('enrol') === '1' && !q.has('d') && !q.has('g')) {
+    montrerEnrolement().catch(function (e) { dire(texteErreur(e)); });
+  } else if (q.has('r') && !q.has('d') && !q.has('g') && !q.has('enrol')) {
+    secours = SECOURS_REGLAGES;
+    var cr = lireChargeReglages(q.get('r'), Date.now());
+    if (typeof cr === 'string') dire('Carte de réglages refusée, rien à signer. Cause : ' + cr + '.');
+    else montrerReglages(cr);
+  } else {
+    dire(HORS);
+  }
+})();
+</script>
+</body>
+</html>
