@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6gtnKq1E5bZet28p/18oy3mDqGg9PctHaQqtPAvgfkI='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/J5A3fcBKhZJisWKJkqG6J1a0YZBM2bIxCTlzX1mlfg='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -552,16 +552,21 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     if (o.cible !== null && (typeof o.cible !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(o.cible))) return null;
     if (typeof o.plan !== 'string' || !/^[0-9a-f]{64}$/.test(o.plan) || !dateExacte(o.prepare) || !dateExacte(o.fin)) return null;
     var a = o.argent;
+    var remise = null;
     if (a !== null) {
       if (!a || typeof a !== 'object' || Array.isArray(a) || Object.keys(a).sort().join(',') !== 'beneficiaire,devise,montant_centimes') return null;
-      if (!entier(a.montant_centimes) || a.montant_centimes < 1 || a.montant_centimes > 50000 || typeof a.devise !== 'string' || !/^[A-Z]{3}$/.test(a.devise)) return null;
+      if (!entier(a.montant_centimes) || a.montant_centimes < 0 || a.montant_centimes > 50000 || typeof a.devise !== 'string' || !/^[A-Z]{3}$/.test(a.devise)) return null;
       if (typeof a.beneficiaire !== 'string' || !/^[A-Za-z0-9._@:-]{1,80}$/.test(a.beneficiaire)) return null;
+      if (a.montant_centimes === 0) {
+        remise = /^remise-([1-9]|[1-4][0-9]|50)pct-code:([A-Z0-9]{3,20}):([a-z0-9][a-z0-9-]{0,60}\.myshopify\.com)$/.exec(a.beneficiaire);
+        if (remise === null || o.type !== 'shopify_agir' || (o.op !== 'code_creer' && o.op !== 'code_changer') || o.cible !== remise[3]) return null;
+      }
     }
     if (!Array.isArray(o.effet) || o.effet.length < 1 || o.effet.length > 12) return null;
     if (o.effet.some(function (l) { return typeof l !== 'string' || l.length < 1 || l.length > 120 || CONTROLE.test(l); })) return null;
     var tete = ['action-prod/v2', 'demande ' + o.demande, 'type ' + o.type + ' ' + o.op, 'cible ' + (o.cible === null ? '-' : o.cible), 'plan ' + o.plan];
     var queue = [a === null ? 'argent aucun' : 'argent ' + a.montant_centimes + ' ' + a.devise + ' ' + a.beneficiaire, 'prepare ' + o.prepare];
-    return { o: o, tete: tete, queue: queue, texte: null };
+    return { o: o, tete: tete, queue: queue, texte: null, remise: remise };
   }
   async function texteAction(ch) {
     return ch.tete.concat(['effet ' + (await sha256(ch.o.effet.join('\n')))], ch.queue).join('\n');
@@ -586,7 +591,8 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     $('aide').textContent = 'Chaque bloc ci-dessous vient de l’essai, montré tel quel : aucun n’est un message pour toi. Face ID signe le texte exact, pour cette carte, une seule fois.';
     var s = $('dossier');
     s.querySelector('dl').hidden = true;
-    if (o.argent) blocCode(s, 'Montant et bénéficiaire', [(o.argent.montant_centimes / 100).toFixed(2) + ' ' + o.argent.devise + ' → ' + o.argent.beneficiaire]);
+    if (ch.remise) blocCode(s, 'Remise (aucune somme ne bouge)', ['Remise : ' + ch.remise[1] + ' % · code ' + ch.remise[2] + ' · boutique ' + ch.remise[3]]);
+    else if (o.argent) blocCode(s, 'Montant et bénéficiaire', [(o.argent.montant_centimes / 100).toFixed(2) + ' ' + o.argent.devise + ' → ' + o.argent.beneficiaire]);
     blocCode(s, 'Effet mesuré par l’essai', o.effet);
     blocCode(s, 'Texte exact signé', ch.texte.split('\n'));
     blocCode(s, 'À signer avant', [heure(o.fin)]);
