@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/J5A3fcBKhZJisWKJkqG6J1a0YZBM2bIxCTlzX1mlfg='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-y65TO8FmRU2QPPPFQdPIFdiA77ld3FsTQ+traBKzJpA='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -790,8 +790,115 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     return k && k.type === param && k.ouvrir[param] === q.get(param) ? { cat: cat, i: i } : null;
   }
 
+  // CARTE-ACTION-TELEGRAM : la carte action-serveur/v1 (`?s=`, charge {"v":1,"carte":{…}} en base64url). Mêmes règles que le
+  // Poste (lib/poste/action-serveur/carte.ts, lireCarte) : forme FERMÉE, texte normalisé ou refusé (jamais corrigé), exécutant de
+  // la liste fermée ; le texte signé est REFAIT ici depuis les champs (préfixe de domaine action-serveur/v1), jamais lu tel quel.
+  var EXECUTANTS_AS = ['pilote', 'assistant', 'admin'];
+  var INTERDIT_AS = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u2028\u2029]/u;
+  function titreAS(t) { return typeof t === 'string' && t.length >= 1 && Array.from(t).length <= 90 && t.normalize('NFC') === t && !INTERDIT_AS.test(t) && t.trim() === t; }
+  function texteAS(t) {
+    if (typeof t !== 'string' || t.length === 0 || te.encode(t).length > 2000 || t.normalize('NFC') !== t) return false;
+    if (t.slice(-1) !== '\n' || t.slice(-2) === '\n\n' || t.indexOf('\n\n\n') >= 0) return false;
+    var l = t.slice(0, -1).split('\n');
+    if (l[0].trim() === '') return false;
+    return l.every(function (x) { return !INTERDIT_AS.test(x) && Array.from(x).length <= 300 && x === x.replace(/\s+$/, ''); });
+  }
+  function lireCarteAction(c) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > 7000 || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    var o;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      var u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(u));
+    } catch (e) { return null; }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).sort().join(',') !== 'carte,v' || o.v !== 1) return null;
+    var k = o.carte;
+    if (!k || typeof k !== 'object' || Array.isArray(k) || Object.keys(k).sort().join(',') !== 'carte,executant,format,jusqu,nature,pieces,texte,titre') return null;
+    if (k.format !== 'action-serveur/v1' || k.nature !== 'action_prod' || typeof k.carte !== 'string' || !/^a-[0-9a-f]{32}$/.test(k.carte)) return null;
+    if (!titreAS(k.titre) || !texteAS(k.texte) || EXECUTANTS_AS.indexOf(k.executant) < 0) return null;
+    if (typeof k.jusqu !== 'number' || Math.floor(k.jusqu) !== k.jusqu || k.jusqu < 1700000000 || k.jusqu > 4000000000) return null;
+    if (!Array.isArray(k.pieces) || k.pieces.length > 16) return null;
+    var noms = {};
+    for (var j = 0; j < k.pieces.length; j++) {
+      var p = k.pieces[j];
+      if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).sort().join(',') !== 'nom,sha256') return null;
+      if (typeof p.nom !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/?$/.test(p.nom) || p.nom.indexOf('..') >= 0 || noms[p.nom]) return null;
+      if (typeof p.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(p.sha256)) return null;
+      noms[p.nom] = true;
+    }
+    return { k: k, texte: null, empreinte: null };
+  }
+  async function texteSigneAS(k) {
+    var l = ['action-serveur/v1', 'nature ' + k.nature, 'carte ' + k.carte, 'titre ' + k.titre, 'executant ' + k.executant, 'jusqu ' + k.jusqu, 'texte ' + (await sha256(k.texte)), 'pieces ' + k.pieces.length];
+    k.pieces.forEach(function (p) { l.push('piece ' + p.nom + ' ' + p.sha256); });
+    return l.join('\n') + '\n';
+  }
+  function ajouterAS(parent, balise, texte) { var x = document.createElement(balise); x.textContent = texte; parent.appendChild(x); return x; }
+  // Tout est montré AVANT Face ID : le texte entier, l'exécutant, la date limite, chaque pièce et son empreinte entière ; Face ID
+  // ne part qu'au toucher du bouton (une action qu'un autre exécute : jamais à l'ouverture).
+  function montrerCarteAction(ch) {
+    var k = ch.k;
+    $('titre').textContent = '🛡️ Action sur un serveur';
+    $('aide').textContent = 'Lis la carte en entier. Face ID signe ce texte, cet exécutant, ces pièces et cette date. Rien ne s’exécute ici : seul l’exécutant agit, après, avec le reçu.';
+    var s = document.createElement('section');
+    var dl = document.createElement('dl');
+    [['Titre', k.titre], ['Exécutant', k.executant], ['À signer avant', heure(new Date(k.jusqu * 1000).toISOString())], ['Carte', k.carte]].forEach(function (x) { ajouterAS(dl, 'dt', x[0]); ajouterAS(dl, 'dd', x[1]); });
+    s.appendChild(dl);
+    ajouterAS(s, 'p', 'Texte entier de la carte :');
+    ajouterAS(s, 'pre', k.texte.slice(0, -1)).id = 'texte-action';
+    ajouterAS(s, 'p', k.pieces.length === 0 ? 'Pièces : aucune.' : 'Pièces (' + k.pieces.length + ') et leur empreinte sha256 :');
+    if (k.pieces.length > 0) { var ul = document.createElement('ul'); k.pieces.forEach(function (p) { ajouterAS(ul, 'li', p.nom + ' · ' + p.sha256); }); s.appendChild(ul); }
+    document.body.insertBefore(s, agir);
+    texteSigneAS(k).then(function (t) { ch.texte = t; return sha256(t); }).then(function (e) {
+      ch.empreinte = e;
+      ajouterAS(s, 'p', 'Empreinte (la même que dans le message du Poste) :');
+      var p = ajouterAS(s, 'p', groupes(e.slice(0, 16)));
+      p.className = 'empreinte';
+      agir.textContent = '✅ Signer cette action (Face ID)';
+      agir.hidden = false;
+      agir.addEventListener('click', function () { signerActionServeur(ch); });
+    }).catch(function (e) { dire(texteErreur(e)); });
+  }
+  async function signerActionServeur(ch) {
+    if (occupe || parti) return;
+    occupe = true;
+    agir.disabled = true;
+    try {
+      if (!(ch.k.jusqu * 1000 > Date.now())) throw faute('La date limite est passée : rien n’est signé. Demande une nouvelle carte.');
+      if (ch.texte === null || (await sha256(ch.texte)) !== ch.empreinte || (await texteSigneAS(ch.k)) !== ch.texte) throw faute('Le texte montré n’est pas celui à signer : rien n’est signé.');
+      if (!window.crypto || !crypto.subtle || !window.indexedDB) throw faute('Ce téléphone n’offre pas la signature ici : rien n’est envoyé.');
+      var cle = await lireCle();
+      if (!cle) throw faute('Aucune clé sur ce téléphone : rien n’est envoyé.');
+      dire('Face ID…');
+      var jeton = await faceId('Signer l’action : ' + ch.k.titre.slice(0, 60));
+      if ((await sha256(jeton)) !== cle.jeton) throw faute('Face ID n’a pas rendu le jeton de l’enrôlement : rien n’est signé.');
+      var octets = te.encode(ch.texte);
+      var sig = await crypto.subtle.sign({ name: 'Ed25519' }, cle.privee, octets);
+      if (!(await crypto.subtle.verify({ name: 'Ed25519' }, cle.publique, sig, octets))) throw faute('La signature ne se vérifie pas : rien n’est envoyé.');
+      var empreinte = await sha256(octets);
+      if (empreinte !== ch.empreinte) throw faute('Le texte a changé pendant le Face ID : rien n’est envoyé.');
+      parti = true;
+      envoi('web_app_data_send', { data: 'action-serveur/v1 ' + empreinte + ' ' + b64(sig) });
+      dire('Face ID envoyé au Poste : il vérifie.');
+    } catch (e) {
+      dire(texteErreur(e));
+      agir.disabled = false;
+    } finally {
+      occupe = false;
+    }
+  }
+
   envoi('web_app_ready', {});
   envoi('web_app_expand', {});
+  // CARTE-ACTION-TELEGRAM : `?s=` seul (aucun autre paramètre), puis la page s'arrête là ; toute adresse sans `s` suit
+  // l'aiguillage d'avant, dont aucune ligne ne change.
+  if (q.has('s')) {
+    var cs = ['p', 'k', 'a', 'g', 'd', 'enrol', 'r', 'i'].some(function (x) { return q.has(x); }) ? null : lireCarteAction(q.get('s'));
+    if (cs === null) dire('Carte d’action illisible ou hors forme : rien n’est montré, rien n’est signé.');
+    else montrerCarteAction(cs);
+    return;
+  }
   if (q.has('p') && !q.has('a') && !q.has('g') && !q.has('d') && !q.has('enrol') && !q.has('r')) {
     var cp = lireChargePaquet(q.get('p'));
     if (cp === null) dire('Paquet illisible ou hors forme : rien n’est montré, rien n’est signé.');
