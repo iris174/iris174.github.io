@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-y65TO8FmRU2QPPPFQdPIFdiA77ld3FsTQ+traBKzJpA='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -835,8 +835,10 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     return l.join('\n') + '\n';
   }
   function ajouterAS(parent, balise, texte) { var x = document.createElement(balise); x.textContent = texte; parent.appendChild(x); return x; }
-  // Tout est montré AVANT Face ID : le texte entier, l'exécutant, la date limite, chaque pièce et son empreinte entière ; Face ID
-  // ne part qu'au toucher du bouton (une action qu'un autre exécute : jamais à l'ouverture).
+  // Tout est montré AVANT Face ID : le texte entier, l'exécutant, la date limite, chaque pièce et son empreinte entière. CORRECTION-2
+  // (20/12, ADR D16, demande du patron : un seul toucher) : une fois le texte signé refait et son empreinte montrée, Face ID part à
+  // l'ouverture par direct(), comme les autres cartes ; jamais pour une carte dont la date limite est passée. Le bouton reste en secours
+  // (Face ID annulé ou en échec) ; signerActionServeur refait toutes ses vérifications avant Face ID.
   function montrerCarteAction(ch) {
     var k = ch.k;
     $('titre').textContent = '🛡️ Action sur un serveur';
@@ -857,7 +859,9 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
       p.className = 'empreinte';
       agir.textContent = '✅ Signer cette action (Face ID)';
       agir.hidden = false;
-      agir.addEventListener('click', function () { signerActionServeur(ch); });
+      agir.addEventListener('click', typeof appui === 'function' ? appui(function () { signerActionServeur(ch); }) : function () { signerActionServeur(ch); });
+      if (ch.k.jusqu * 1000 > Date.now()) direct(function () { signerActionServeur(ch); });
+      else dire('La date limite est passée : rien n’est signé. Demande une nouvelle carte.');
     }).catch(function (e) { dire(texteErreur(e)); });
   }
   async function signerActionServeur(ch) {
