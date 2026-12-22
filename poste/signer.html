@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-qVuCspp9kCpwghRZQmm2wxZR6YXVOB9dLeZWQ64t53c='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -53,6 +53,25 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
 <p>Empreinte de la clé de ce téléphone (à comparer avec celle lue sur le serveur) :</p>
 <p id="empreinte" class="empreinte"></p>
 </section>
+<section id="recu-liste" hidden>
+<h1 id="rl-code"></h1>
+<dl>
+<dt>Paquet</dt><dd id="rl-paquet"></dd>
+<dt>Main</dt><dd id="rl-main"></dd>
+<dt>Commit (file de fusion)</dt><dd id="rl-commit"></dd>
+<dt>Expire</dt><dd id="rl-expire"></dd>
+</dl>
+<ol id="rl-lots"></ol>
+<p>Tout ce qui est signé (en entier, rien d’autre) :</p>
+<ul id="rl-signe"></ul>
+</section>
+<section id="enroler-liste" hidden>
+<p>Empreinte de la clé publique de la passkey (à comparer à voix haute avec celle du terminal) :</p>
+<p id="rl-empreinte" class="empreinte"></p>
+<details><summary>Réponse d’enrôlement (à copier en séance si le retour ne l’a pas prise)</summary><pre id="rl-enrolement"></pre></details>
+</section>
+<button id="rl-signer" type="button" hidden></button>
+<button id="rl-enroler" type="button" hidden></button>
 <button id="agir" type="button" hidden></button>
 <button id="second" type="button" class="second" hidden></button>
 <p id="msg" role="status" aria-live="polite"></p>
@@ -934,6 +953,169 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     else montrerReglages(cr);
   } else {
     dire(HORS);
+  }
+})();
+</script>
+<script>
+(function () {
+  // RECU-DE-LISTE § 4.4 : deux modes NEUFS, hors Telegram (lien ouvert depuis OpenBot dans Safari), dans un script À PART : le
+  // script des modes Telegram reste identique à l'octet (même empreinte CSP). `?r=<reçu>` seul : le reçu de liste (un `r` qui
+  // n'est pas un reçu paquet-go/v1 est laissé au mode réglages de Telegram, inchangé). `?enroler=<défi>` seul : la passkey neuve.
+  // Aucun appel Face ID sans appui. L'adresse de retour et l'id de la passkey sont des constantes de la page, réglées à la
+  // fabrication (fabriquer.py), JAMAIS lues dans le lien.
+  // CORRECTION 3 : S-1 la page AFFICHE en entier chaque champ qu'elle hache (liste « rl-signe ») et rien d'autre : le défi est le
+  // sha256 des octets canoniques qu'elle REFAIT elle-même depuis l'objet affiché ; S-9 elle affiche en gros le CODE COURT (6 signes
+  // tirés du défi) ; S-15 allowCredentials = la LISTE des passkeys du trousseau (au plus 4, constante réglée à la fabrication) ;
+  // S-5 l'enrôlement n'envoie JAMAIS rien : il affiche l'empreinte et la réponse, recopiée à la main en séance.
+  'use strict';
+  var ORIGINE = 'https://iris174.github.io', RP_ID = 'iris174.github.io';
+  var RETOUR = 'ADRESSE_RETOUR_A_REMPLIR';
+  var MARGE_MS = 4 * 60 * 1000;   // CORRECTION 2 (m4) : marge de route (srv1 → r2 → srv2, deux minuteurs d'une minute) : pas de signature à moins de 4 min de l'expiration
+  var PASSKEY_IDS = ['PASSKEY_ID_A_REMPLIR'];   // CORRECTION 3 (S-15) : 1 à 4 ids, réglés à la fabrication
+  var ALPHABET_CODE = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // S-9 : = recu.ts ALPHABET_CODE
+  var EXPIRATION_MS = 20 * 60000, HORLOGE_MS = 90000, LOTS_MAX = 20, RECU_SIGNE_MAX = 8192, LIEN_MAX = 6000;
+  var CLES = 'commit,emis,expire,lots,main,nonce,paquet,sorte,v';
+  var q = new URLSearchParams(location.search);
+  var n = 0; q.forEach(function () { n++; });
+  var $ = function (id) { return document.getElementById(id); };
+  var te = new TextEncoder();
+  var msg = $('msg');
+  function dire(t) { msg.textContent = t; }
+  function deB64u(c, max) {
+    if (typeof c !== 'string' || c.length === 0 || c.length > max || c.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+    try {
+      var b = atob(c.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((c.length + 3) % 4));
+      if (b64u(Uint8Array.from(b, function (x) { return x.charCodeAt(0); })) !== c) return null;
+      return Uint8Array.from(b, function (x) { return x.charCodeAt(0); });
+    } catch (e) { return null; }
+  }
+  function b64u(buf) { var s = ''; new Uint8Array(buf).forEach(function (x) { s += String.fromCharCode(x); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function texte(x, re) { return typeof x === 'string' && re.test(x); }
+  function heureValide(x) { return texte(x, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) && isFinite(Date.parse(x)) && new Date(Date.parse(x)).toISOString() === x; }
+  // = contrat/canonique.ts pour cette forme fermée : clés triées (ordre UTF-16), sans espace, chaînes NFC, entiers sûrs
+  function canon(v) {
+    if (typeof v === 'string') { if (v.normalize('NFC') !== v) throw new RangeError('NFC'); return JSON.stringify(v); }
+    if (typeof v === 'number') { if (!Number.isSafeInteger(v) || Object.is(v, -0)) throw new RangeError('nombre'); return String(v); }
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v !== null && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return canon(k) + ':' + canon(v[k]); }).join(',') + '}';
+    throw new RangeError('valeur');
+  }
+  /** Le reçu relu en forme fermée et REFAIT champ par champ ; null si `r` n'est pas un reçu ; une raison (texte) s'il est hors forme. */
+  function lireRecu(c, maintenant) {
+    var u = deB64u(c, LIEN_MAX), o;
+    if (u === null) return null;
+    try { o = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(u)); } catch (e) { return null; }
+    if (o === null || typeof o !== 'object' || Array.isArray(o) || o.v !== 'paquet-go/v1' || o.sorte !== 'liste') return null;
+    if (Object.keys(o).sort().join(',') !== CLES) return 'clés du reçu hors forme';
+    if (!texte(o.paquet, /^p[0-9]{10}$/) || !texte(o.commit, /^[0-9a-f]{40}$/) || !texte(o.main, /^[0-9a-f]{40}$/) || o.commit === o.main) return 'paquet, commit ou main hors forme';
+    if (!texte(o.nonce, /^[0-9a-f]{32}$/) || !heureValide(o.emis) || !heureValide(o.expire)) return 'nonce ou heures hors forme';
+    if (!Array.isArray(o.lots) || o.lots.length < 1 || o.lots.length > LOTS_MAX) return 'nombre de lots hors bornes (1 à ' + LOTS_MAX + ')';
+    var lots = [], vus = {};
+    for (var i = 0; i < o.lots.length; i++) {
+      var l = o.lots[i];
+      if (l === null || typeof l !== 'object' || Array.isArray(l) || Object.keys(l).sort().join(',') !== 'dossier,lot,tete') return 'lot hors forme';
+      if (!texte(l.lot, /^[a-z0-9][a-z0-9-]{1,30}$/) || !texte(l.tete, /^[0-9a-f]{40}$/) || !texte(l.dossier, /^[0-9a-f]{64}$/) || vus[l.lot]) return 'lot hors forme ou en double';
+      vus[l.lot] = true;
+      lots.push({ lot: l.lot, tete: l.tete, dossier: l.dossier });
+    }
+    var e = Date.parse(o.emis), x = Date.parse(o.expire);
+    if (!(x - e > 0) || x - e > EXPIRATION_MS) return 'durée de vie du reçu hors bornes';
+    if (e > maintenant + HORLOGE_MS) return 'reçu émis dans le futur';
+    if (maintenant > x) return 'reçu expiré';
+    var r = { v: o.v, sorte: o.sorte, paquet: o.paquet, commit: o.commit, main: o.main, lots: lots, emis: o.emis, expire: o.expire, nonce: o.nonce };
+    return { recu: r, octets: te.encode(canon(r)) };
+  }
+  function heure(iso) { return new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  function li(ul, t) { var x = document.createElement('li'); x.textContent = t; ul.appendChild(x); }
+  var retourRegle = /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._-]+)*\/?$/.test(RETOUR);
+  // CORRECTION 2 (I-6) : le placeholder se décode en base64url ; CORRECTION 3 (S-15) : 1 à 4 ids distincts, tous en forme
+  var passkeyReglee = Array.isArray(PASSKEY_IDS) && PASSKEY_IDS.length >= 1 && PASSKEY_IDS.length <= 4 &&
+    PASSKEY_IDS.every(function (x, i) { return x !== 'PASSKEY_ID_' + 'A_REMPLIR' && deB64u(x, 400) !== null && PASSKEY_IDS.indexOf(x) === i; });
+  /** S-9 : le code court, 6 signes : les 30 premiers bits du défi lus par 5 dans ALPHABET_CODE. */
+  function codeCourt(defi) {
+    var n = ((defi[0] << 24) | (defi[1] << 16) | (defi[2] << 8) | defi[3]) >>> 2, s = '';
+    for (var i = 5; i >= 0; i--) s += ALPHABET_CODE[(n >>> (5 * i)) & 31];
+    return s;
+  }
+  /** S-1 : chaque champ haché, en entier, une ligne « clé : valeur » ; rien d'autre n'est dans cette liste. */
+  function lignesSignees(r) {
+    var l = [['v', r.v], ['sorte', r.sorte], ['paquet', r.paquet], ['commit', r.commit], ['main', r.main], ['emis', r.emis], ['expire', r.expire], ['nonce', r.nonce]];
+    r.lots.forEach(function (x, i) { l.push(['lot ' + (i + 1), x.lot], ['lot ' + (i + 1) + ' tête', x.tete], ['lot ' + (i + 1) + ' dossier', x.dossier]); });
+    return l;
+  }
+
+  function montrerRecu(ch) {
+    var r = ch.recu;
+    $('titre').textContent = '✍️ Signer la liste';
+    $('aide').textContent = 'Lis ce qui est signé. Rien ne part avant ton appui sur le bouton (Face ID).';
+    $('rl-paquet').textContent = r.paquet;
+    $('rl-main').textContent = r.main.slice(0, 12);
+    $('rl-commit').textContent = r.commit.slice(0, 12);
+    $('rl-expire').textContent = heure(r.expire);
+    var ul = $('rl-lots');
+    r.lots.forEach(function (l, i) { li(ul, (i + 1) + '. ' + l.lot + ' — tête ' + l.tete.slice(0, 12) + ' — dossier ' + l.dossier.slice(0, 12)); });
+    var tout = $('rl-signe');
+    lignesSignees(r).forEach(function (x) { li(tout, x[0] + ' : ' + x[1]); });
+    $('rl-code').textContent = codeCourt(ch.defi);
+    $('recu-liste').hidden = false;
+    var b = $('rl-signer');
+    b.textContent = 'Signer la liste (' + r.lots.length + ' lot' + (r.lots.length > 1 ? 's' : '') + ') avec Face ID';
+    b.hidden = false;
+    if (!retourRegle || !passkeyReglee) { b.disabled = true; dire('Page pas encore réglée (adresse de retour ou passkey) : rien ne peut être signé.'); return; }
+    if (Date.parse(r.expire) - Date.now() < MARGE_MS) { b.disabled = true; dire('Moins de 4 min avant l’expiration : rien n’est signé (il n’arriverait pas à temps). Attends la carte suivante.'); return; }
+    var fait = false;
+    b.addEventListener('click', function () { if (!fait) { fait = true; b.disabled = true; signer(ch).catch(function (e) { dire('Rien n’est parti : ' + (e && e.message ? e.message : 'erreur') + '.'); }); } });
+  }
+  async function signer(ch) {
+    if (Date.parse(ch.recu.expire) - Date.now() < MARGE_MS) throw new Error('moins de 4 min avant l’expiration, attends la carte suivante');
+    var defi = new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(canon(ch.recu))));   // refait depuis l'objet affiché
+    dire('Face ID…');
+    var c = await navigator.credentials.get({ publicKey: { challenge: defi, rpId: RP_ID, allowCredentials: PASSKEY_IDS.map(function (x) { return { type: 'public-key', id: deB64u(x, 400) }; }), userVerification: 'required', timeout: 120000 } });
+    if (!c || !c.response) throw new Error('Face ID annulé');
+    var signe = canon({ recu: ch.recu, assertion: { id: b64u(c.rawId), client_data: b64u(c.response.clientDataJSON), authenticator_data: b64u(c.response.authenticatorData), signature: b64u(c.response.signature) } });
+    if (te.encode(signe).length > RECU_SIGNE_MAX) throw new Error('reçu signé trop long');
+    dire('Envoi…');
+    var rep = await fetch(RETOUR, { method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'text/plain' }, body: signe });
+    dire(rep.ok ? '✅ Liste signée et envoyée : le livreur vérifie, puis met en ligne lot par lot.' : 'Le retour a refusé l’envoi (' + rep.status + ') : rien ne part.');
+  }
+
+  function montrerEnroler(c) {
+    var defi = deB64u(c, 88);
+    if (defi === null || defi.length < 16 || defi.length > 64) { dire('Défi d’enrôlement hors forme : rien n’est créé.'); return; }
+    $('titre').textContent = '🔑 Passkey du reçu de liste';
+    $('aide').textContent = 'En séance seulement. Rien n’est créé avant ton appui (Face ID).';
+    var b = $('rl-enroler');
+    b.textContent = 'Créer la passkey (Face ID)';
+    b.hidden = false;
+    var fait = false;
+    b.addEventListener('click', function () { if (!fait) { fait = true; b.disabled = true; enroler(defi).catch(function (e) { dire('Rien n’est créé : ' + (e && e.message ? e.message : 'erreur') + '.'); }); } });
+  }
+  async function enroler(defi) {
+    var c = await navigator.credentials.create({ publicKey: {
+      rp: { id: RP_ID, name: 'Poste' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'poste-liste', displayName: 'Poste (reçu de liste)' },
+      challenge: defi, pubKeyCredParams: [{ type: 'public-key', alg: -7 }], attestation: 'none', timeout: 120000,
+      authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', requireResidentKey: true, userVerification: 'required' } } });
+    if (!c || !c.response || typeof c.response.getPublicKey !== 'function') throw new Error('passkey non créée');
+    var spki = c.response.getPublicKey();
+    var e = hex(await crypto.subtle.digest('SHA-256', spki));
+    $('rl-empreinte').textContent = e.replace(/(.{4})(?=.)/g, '$1 ');
+    $('enroler-liste').hidden = false;
+    var corps = canon({ enrolement: { id: b64u(c.rawId), client_data: b64u(c.response.clientDataJSON), attestation: b64u(c.response.attestationObject) } });
+    $('rl-enrolement').textContent = corps;
+    // CORRECTION 3 (S-5) : rien n'est envoyé, jamais (ni récepteur, ni porte, ni r2) : le texte est recopié à la main en séance.
+    dire('Lis l’empreinte à voix haute et compare-la avec celle du terminal ; recopie en séance le texte ci-dessous. Rien n’est envoyé.');
+  }
+
+  if (n === 1 && q.has('r')) {
+    var ch = lireRecu(q.get('r'), Date.now());
+    if (ch === null) return;                            // pas un reçu : le mode réglages de Telegram (script d'avant) décide
+    if (typeof ch === 'string') { $('recu-liste').hidden = true; dire('Reçu de liste refusé, rien à signer. Cause : ' + ch + '.'); return; }
+    dire('');
+    crypto.subtle.digest('SHA-256', te.encode(canon(ch.recu))).then(function (d) { ch.defi = new Uint8Array(d); montrerRecu(ch); });
+  } else if (n === 1 && q.has('enroler')) {
+    dire('');
+    montrerEnroler(q.get('enroler'));
   }
 })();
 </script>
