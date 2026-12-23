@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-qVuCspp9kCpwghRZQmm2wxZR6YXVOB9dLeZWQ64t53c='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-USWwkYndO9wiAUt2ZCxN2erzVceT4xpyoAPYB0WuQfc='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src https://pilote-contabo.tailee1890.ts.net; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -969,9 +969,9 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
   // S-5 l'enrôlement n'envoie JAMAIS rien : il affiche l'empreinte et la réponse, recopiée à la main en séance.
   'use strict';
   var ORIGINE = 'https://iris174.github.io', RP_ID = 'iris174.github.io';
-  var RETOUR = 'ADRESSE_RETOUR_A_REMPLIR';
+  var RETOUR = 'https://pilote-contabo.tailee1890.ts.net/recu';
   var MARGE_MS = 4 * 60 * 1000;   // CORRECTION 2 (m4) : marge de route (srv1 → r2 → srv2, deux minuteurs d'une minute) : pas de signature à moins de 4 min de l'expiration
-  var PASSKEY_IDS = ['PASSKEY_ID_A_REMPLIR'];   // CORRECTION 3 (S-15) : 1 à 4 ids, réglés à la fabrication
+  var PASSKEY_IDS = ['anLeDLGvIzG5rjxAXTxj9VgKMTk'];   // CORRECTION 3 (S-15) : 1 à 4 ids, réglés à la fabrication
   var ALPHABET_CODE = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // S-9 : = recu.ts ALPHABET_CODE
   var EXPIRATION_MS = 20 * 60000, HORLOGE_MS = 90000, LOTS_MAX = 20, RECU_SIGNE_MAX = 8192, LIEN_MAX = 6000;
   var CLES = 'commit,emis,expire,lots,main,nonce,paquet,sorte,v';
