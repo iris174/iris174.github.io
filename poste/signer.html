@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-USWwkYndO9wiAUt2ZCxN2erzVceT4xpyoAPYB0WuQfc='; style-src 'sha256-HscF7UiXYgt9AcEfLSzrmV4Q09qpCQQ+GeIfL+EK6l8='; img-src 'none'; connect-src https://pilote-contabo.tailee1890.ts.net; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-kkJ0b3R79Nu9yWxNCrzjO1yQI+C+hkk6GinxQ2uE3xM='; style-src 'sha256-Xvhvd7FG611okuegXSzx0QdYtzZ866UPbeZJwhFB+kk='; img-src 'none'; connect-src https://pilote-contabo.tailee1890.ts.net; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -33,6 +33,22 @@ button.second { background: transparent; color: var(--bouton); border: 2px solid
 ol { margin: 0 0 12px; padding-left: 22px; }
 small { display: block; margin-top: 20px; color: var(--doux); font-size: 14px; }
 button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
+body.rl { padding: 18px 16px calc(150px + env(safe-area-inset-bottom)); }
+body.rl > small, body.rl #titre, body.rl #aide { display: none; }
+.rl-sur { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
+.rl-h1 { font-size: 28px; line-height: 1.15; margin: 0 0 12px; }
+.rl-code { margin: 0 0 6px; font-size: 15px; }
+.rl-code b { display: block; font: 700 30px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; color: var(--texte); }
+.rl-temps b { color: var(--texte); font-variant-numeric: tabular-nums; }
+.rl-note { color: var(--texte); font-weight: 600; padding: 12px 14px; background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; }
+#rl-noms { list-style: none; padding: 0; margin: 0 0 16px; background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; }
+#rl-noms li { margin: 0; padding: 12px 14px; border-top: 1px solid var(--bord); font-weight: 600; overflow-wrap: anywhere; }
+#rl-noms li:first-child { border-top: 0; }
+#rl-noms span { display: block; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 400; color: var(--doux); }
+.rl-tech { padding: 12px 14px; background: var(--carte); border: 1px solid var(--bord); border-radius: 12px; }
+.rl-tech dl, .rl-tech ol, .rl-tech ul { font-size: 13px; overflow-wrap: anywhere; }
+body.rl #rl-signer { position: fixed; left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom)); width: auto; margin: 0; min-height: 60px; font-size: 19px; border-radius: 16px; z-index: 2; }
+body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: 10px 16px calc(88px + env(safe-area-inset-bottom)); min-height: 0; background: var(--fond); border-top: 1px solid var(--bord); font-size: 15px; text-align: center; z-index: 1; }
 </style>
 </head>
 <body>
@@ -54,7 +70,13 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
 <p id="empreinte" class="empreinte"></p>
 </section>
 <section id="recu-liste" hidden>
-<h1 id="rl-code"></h1>
+<p class="rl-sur">Liste <span id="rl-paquet-haut"></span></p>
+<h1 class="rl-h1" id="rl-nombre"></h1>
+<p class="rl-code">Code repère <b id="rl-code"></b></p>
+<p class="rl-temps">Il te reste <b id="rl-reste"></b> pour signer (jusqu’à <b id="rl-expire-haut"></b>, heure de Paris).</p>
+<p class="rl-note">Couleurs, argent et détail : dans ton chat OpenBot. Vérifie que le code est le même.</p>
+<ul id="rl-noms"></ul>
+<details class="rl-tech"><summary>Détails techniques</summary>
 <dl>
 <dt>Paquet</dt><dd id="rl-paquet"></dd>
 <dt>Main</dt><dd id="rl-main"></dd>
@@ -64,6 +86,7 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
 <ol id="rl-lots"></ol>
 <p>Tout ce qui est signé (en entier, rien d’autre) :</p>
 <ul id="rl-signe"></ul>
+</details>
 </section>
 <section id="enroler-liste" hidden>
 <p>Empreinte de la clé publique de la passkey (à comparer à voix haute avec celle du terminal) :</p>
@@ -1058,14 +1081,47 @@ button.plein { min-height: 42vh; font-size: 26px; border-radius: 18px; }
     var tout = $('rl-signe');
     lignesSignees(r).forEach(function (x) { li(tout, x[0] + ' : ' + x[1]); });
     $('rl-code').textContent = codeCourt(ch.defi);
+    // AFFICHAGE-2612 : affichage seul. Rien de ce qui suit n'entre dans le défi, le reçu ou l'envoi ; seuls les champs du reçu
+    // sont montrés (nom du lot tel quel, tête), sans couleur ni « argent » : la page n'a aucune donnée vérifiée pour cela.
+    document.body.classList.add('rl');
+    var nb = r.lots.length;
+    $('rl-paquet-haut').textContent = r.paquet;
+    $('rl-nombre').textContent = nb + (nb > 1 ? ' modifs à mettre en ligne' : ' modif à mettre en ligne');
+    $('rl-expire-haut').textContent = new Date(r.expire).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' });
+    var noms = $('rl-noms');
+    r.lots.forEach(function (l) {
+      var x = document.createElement('li'); x.textContent = l.lot;
+      var t = document.createElement('span'); t.textContent = 'tête ' + l.tete.slice(0, 12); x.appendChild(t);
+      noms.appendChild(x);
+    });
+    var reste = function () {
+      var m = Math.floor((Date.parse(r.expire) - Date.now()) / 60000);
+      $('rl-reste').textContent = m >= 1 ? m + ' min' : (m >= 0 ? 'moins d’une minute' : 'plus de temps (expiré)');
+    };
+    reste(); setInterval(reste, 15000);
     $('recu-liste').hidden = false;
     var b = $('rl-signer');
-    b.textContent = 'Signer la liste (' + r.lots.length + ' lot' + (r.lots.length > 1 ? 's' : '') + ') avec Face ID';
+    b.textContent = 'Signer les ' + nb + ' avec Face ID';
+    if (nb === 1) b.textContent = 'Signer la modif avec Face ID';
     b.hidden = false;
     if (!retourRegle || !passkeyReglee) { b.disabled = true; dire('Page pas encore réglée (adresse de retour ou passkey) : rien ne peut être signé.'); return; }
     if (Date.parse(r.expire) - Date.now() < MARGE_MS) { b.disabled = true; dire('Moins de 4 min avant l’expiration : rien n’est signé (il n’arriverait pas à temps). Attends la carte suivante.'); return; }
     var fait = false;
     b.addEventListener('click', function () { if (!fait) { fait = true; b.disabled = true; signer(ch).catch(function (e) { dire('Rien n’est parti : ' + (e && e.message ? e.message : 'erreur') + '.'); }); } });
+    // AFFICHAGE-2612 (décision du patron du 26/12 00:18) : Face ID lancée UNE seule fois à l'ouverture, après l'affichage des
+    // noms, du nombre et du code, par le MÊME chemin que le bouton (même drapeau `fait`, même signer()) : un seul envoi possible.
+    // Jamais deux fois pour un même reçu dans cet onglet (rechargement compris) : marque posée AVANT l'appel ; si la marque ne
+    // peut être ni lue ni posée, pas d'appel automatique. Refus de Safari ou annulation (avant tout envoi) : le bouton revient.
+    var cleAuto = 'auto-liste:' + r.nonce, dejaVu = true;
+    try { dejaVu = sessionStorage.getItem(cleAuto) !== null; if (!dejaVu) { sessionStorage.setItem(cleAuto, '1'); dejaVu = sessionStorage.getItem(cleAuto) !== '1'; } } catch (e) { dejaVu = true; }
+    if (!dejaVu) requestAnimationFrame(function () { requestAnimationFrame(function () {
+      if (fait || b.disabled || document.visibilityState !== 'visible') return;
+      fait = true; b.disabled = true;
+      signer(ch).catch(function (e) {
+        if (e instanceof DOMException || (e && e.message === 'Face ID annulé')) { fait = false; b.disabled = false; dire('Face ID pas lancée ou annulée : rien n’est parti. Appuie sur le bouton pour signer.'); }
+        else dire('Rien n’est parti : ' + (e && e.message ? e.message : 'erreur') + '.');
+      });
+    }); });
   }
   async function signer(ch) {
     if (Date.parse(ch.recu.expire) - Date.now() < MARGE_MS) throw new Error('moins de 4 min avant l’expiration, attends la carte suivante');
