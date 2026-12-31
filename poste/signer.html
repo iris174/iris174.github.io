@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tEAlAm71wraQQp+Nzkb2/RDGr1Smy0/2QPfNnFs+urE=' 'sha256-kkJ0b3R79Nu9yWxNCrzjO1yQI+C+hkk6GinxQ2uE3xM='; style-src 'sha256-Xvhvd7FG611okuegXSzx0QdYtzZ866UPbeZJwhFB+kk='; img-src 'none'; connect-src https://pilote-contabo.tailee1890.ts.net; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HTVYmVhP+iPoGb78qhvT5oEx736CIHMwJNCC7nB3cto=' 'sha256-eUo22bPxfIMytf+yIg+SKpBAVd244oPXLaAqsBTvRPg='; style-src 'sha256-Xvhvd7FG611okuegXSzx0QdYtzZ866UPbeZJwhFB+kk='; img-src 'none'; connect-src https://pilote-contabo.tailee1890.ts.net; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>Signature du Poste</title>
@@ -107,13 +107,8 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
   var BASE = 'poste-signature', RANGEE = 'cles', NOM = 'dossier';
   var DELAI_MS = 15 * 60 * 1000;
   var occupe = false, parti = false, cleMontree = false;
-  // CORRECTION-1 (un seul geste) : Face ID part dès que la carte est montrée en entier, sans second toucher ; refusé ou
-  // annulé, le bouton reste pour réessayer. Une seule fois par page.
-  // CORRECTION-2 (I-1) : jamais pour une carte ouverte depuis le catalogue (`i` dans l'adresse) : la liste ne montre que le
-  // titre, et « Décision suivante » ne désigne aucune carte ; là, c'est le toucher sur le bouton de la carte qui signe.
   var directPris = false;
   function appui(fn) { return function () { if (occupe && relancerFaceId()) return; fn(); }; }
-  // CARTE-TEXTE-DABORD (T2) : le bouton seul, plein écran, quand le texte est déjà lu dans le message.
   function plein(t) { agir.textContent = t; agir.className = 'plein'; agir.hidden = false; }
   function empreinteMontree(parent, e) {
     var p = document.createElement('p');
@@ -183,9 +178,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
       if (!i.access_granted) throw faute('Face ID refusé pour le Poste : rien n’est fait.');
     }
   }
-  // CARTE-TEXTE-DABORD (T2) : si le téléphone exige un geste, la demande lancée seule à l'ouverture peut rester sans
-  // réponse ; un appui sur le bouton la RELANCE (même attente : une seule réponse est prise, une seule signature part).
-  // CORRECTION-1 (RELECTURE-2 m-1) : de même pour la demande d'accès à Face ID, si elle attend encore.
   var demandeFaceId = null, demandeAcces = null;
   function relancerFaceId() {
     if (demandeAcces !== null && attentes['biometry_info_received']) { envoi('web_app_biometry_request_access', { reason: demandeAcces }); return true; }
@@ -671,8 +663,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     }
   }
 
-  // TRAIN-PAQUET-SRV2 P3 (a) : le paquet paquet-go/v1. Formes fermées (celles de srv1 : 1 à 10 lots, nom, tête, fichiers,
-  // couleur) ; le texte est refait ici, montré ENTIER, et Face ID signe le texte montré, une seule signature pour le paquet.
   var CLES_PAQUET = 'commit,fin,lots,main,mode,paquet,v';
   function lireB64Json(c, max) {
     if (typeof c !== 'string' || c.length === 0 || c.length > max || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
@@ -747,9 +737,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     }
   }
 
-  // TRAIN-PAQUET-SRV2 P3 (b) : le catalogue. Plusieurs cartes en liste (titre, ce que ça fait, couleur) ; un toucher ouvre une
-  // carte avec SON Face ID ; « Décision suivante » passe à la carte d'après ; « Tout mettre en ligne » ouvre le paquet,
-  // seulement si ses lots sont EXACTEMENT les cartes vertes de ce paquet (jamais une carte d'argent ou de migration).
   var CLES_CAT = 'cartes,fin,mode,paquet,v', CLES_CARTE_CAT = 'couleur,fait,lot,ouvrir,paquet,sorte,titre';
   var OUVRIR = { g: lireChargeGo, a: lireChargeAction, d: lireCharge };
   function texteCourt(x, max) { return typeof x === 'string' && x.length >= 1 && x.length <= max && !CONTROLE.test(x); }
@@ -770,9 +757,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     }
     return { o: o, brut: c, paquet: paquet };
   }
-  // « Tout » : les lots du paquet = les cartes vertes de ce paquet, une à une, dans n'importe quel ordre (CORRECTION-1 : le
-  // patron n'impose aucun ordre ; le paquet signé garde l'ordre de la chaîne) ; une carte d'argent ou de migration qui se
-  // dit du paquet, ou une carte non verte : pas de « Tout ».
   function toutPossible(cat) {
     if (cat.paquet === null) return false;
     var membres = cat.o.cartes.filter(function (k) { return k.paquet !== null; });
@@ -832,9 +816,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     return k && k.type === param && k.ouvrir[param] === q.get(param) ? { cat: cat, i: i } : null;
   }
 
-  // CARTE-ACTION-TELEGRAM : la carte action-serveur/v1 (`?s=`, charge {"v":1,"carte":{…}} en base64url). Mêmes règles que le
-  // Poste (lib/poste/action-serveur/carte.ts, lireCarte) : forme FERMÉE, texte normalisé ou refusé (jamais corrigé), exécutant de
-  // la liste fermée ; le texte signé est REFAIT ici depuis les champs (préfixe de domaine action-serveur/v1), jamais lu tel quel.
   var EXECUTANTS_AS = ['pilote', 'assistant', 'admin'];
   var INTERDIT_AS = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Cn}\u2028\u2029]/u;
   function titreAS(t) { return typeof t === 'string' && t.length >= 1 && Array.from(t).length <= 90 && t.normalize('NFC') === t && !INTERDIT_AS.test(t) && t.trim() === t; }
@@ -877,10 +858,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     return l.join('\n') + '\n';
   }
   function ajouterAS(parent, balise, texte) { var x = document.createElement(balise); x.textContent = texte; parent.appendChild(x); return x; }
-  // Tout est montré AVANT Face ID : le texte entier, l'exécutant, la date limite, chaque pièce et son empreinte entière. CORRECTION-2
-  // (20/12, ADR D16, demande du patron : un seul toucher) : une fois le texte signé refait et son empreinte montrée, Face ID part à
-  // l'ouverture par direct(), comme les autres cartes ; jamais pour une carte dont la date limite est passée. Le bouton reste en secours
-  // (Face ID annulé ou en échec) ; signerActionServeur refait toutes ses vérifications avant Face ID.
   function montrerCarteAction(ch) {
     var k = ch.k;
     $('titre').textContent = '🛡️ Action sur un serveur';
@@ -937,8 +914,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
 
   envoi('web_app_ready', {});
   envoi('web_app_expand', {});
-  // CARTE-ACTION-TELEGRAM : `?s=` seul (aucun autre paramètre), puis la page s'arrête là ; toute adresse sans `s` suit
-  // l'aiguillage d'avant, dont aucune ligne ne change.
   if (q.has('s')) {
     var cs = ['p', 'k', 'a', 'g', 'd', 'enrol', 'r', 'i'].some(function (x) { return q.has(x); }) ? null : lireCarteAction(q.get('s'));
     if (cs === null) dire('Carte d’action illisible ou hors forme : rien n’est montré, rien n’est signé.');
@@ -981,21 +956,12 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
 </script>
 <script>
 (function () {
-  // RECU-DE-LISTE § 4.4 : deux modes NEUFS, hors Telegram (lien ouvert depuis OpenBot dans Safari), dans un script À PART : le
-  // script des modes Telegram reste identique à l'octet (même empreinte CSP). `?r=<reçu>` seul : le reçu de liste (un `r` qui
-  // n'est pas un reçu paquet-go/v1 est laissé au mode réglages de Telegram, inchangé). `?enroler=<défi>` seul : la passkey neuve.
-  // Aucun appel Face ID sans appui. L'adresse de retour et l'id de la passkey sont des constantes de la page, réglées à la
-  // fabrication (fabriquer.py), JAMAIS lues dans le lien.
-  // CORRECTION 3 : S-1 la page AFFICHE en entier chaque champ qu'elle hache (liste « rl-signe ») et rien d'autre : le défi est le
-  // sha256 des octets canoniques qu'elle REFAIT elle-même depuis l'objet affiché ; S-9 elle affiche en gros le CODE COURT (6 signes
-  // tirés du défi) ; S-15 allowCredentials = la LISTE des passkeys du trousseau (au plus 4, constante réglée à la fabrication) ;
-  // S-5 l'enrôlement n'envoie JAMAIS rien : il affiche l'empreinte et la réponse, recopiée à la main en séance.
   'use strict';
   var ORIGINE = 'https://iris174.github.io', RP_ID = 'iris174.github.io';
   var RETOUR = 'https://pilote-contabo.tailee1890.ts.net/recu';
-  var MARGE_MS = 4 * 60 * 1000;   // CORRECTION 2 (m4) : marge de route (srv1 → r2 → srv2, deux minuteurs d'une minute) : pas de signature à moins de 4 min de l'expiration
-  var PASSKEY_IDS = ['anLeDLGvIzG5rjxAXTxj9VgKMTk'];   // CORRECTION 3 (S-15) : 1 à 4 ids, réglés à la fabrication
-  var ALPHABET_CODE = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   // S-9 : = recu.ts ALPHABET_CODE
+  var MARGE_MS = 4 * 60 * 1000;
+  var PASSKEY_IDS = ['anLeDLGvIzG5rjxAXTxj9VgKMTk'];
+  var ALPHABET_CODE = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   var EXPIRATION_MS = 20 * 60000, HORLOGE_MS = 90000, LOTS_MAX = 20, RECU_SIGNE_MAX = 8192, LIEN_MAX = 6000;
   var CLES = 'commit,emis,expire,lots,main,nonce,paquet,sorte,v';
   var q = new URLSearchParams(location.search);
@@ -1016,7 +982,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
   function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
   function texte(x, re) { return typeof x === 'string' && re.test(x); }
   function heureValide(x) { return texte(x, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) && isFinite(Date.parse(x)) && new Date(Date.parse(x)).toISOString() === x; }
-  // = contrat/canonique.ts pour cette forme fermée : clés triées (ordre UTF-16), sans espace, chaînes NFC, entiers sûrs
   function canon(v) {
     if (typeof v === 'string') { if (v.normalize('NFC') !== v) throw new RangeError('NFC'); return JSON.stringify(v); }
     if (typeof v === 'number') { if (!Number.isSafeInteger(v) || Object.is(v, -0)) throw new RangeError('nombre'); return String(v); }
@@ -1024,7 +989,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     if (v !== null && typeof v === 'object') return '{' + Object.keys(v).sort().map(function (k) { return canon(k) + ':' + canon(v[k]); }).join(',') + '}';
     throw new RangeError('valeur');
   }
-  /** Le reçu relu en forme fermée et REFAIT champ par champ ; null si `r` n'est pas un reçu ; une raison (texte) s'il est hors forme. */
   function lireRecu(c, maintenant) {
     var u = deB64u(c, LIEN_MAX), o;
     if (u === null) return null;
@@ -1052,16 +1016,13 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
   function heure(iso) { return new Date(iso).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
   function li(ul, t) { var x = document.createElement('li'); x.textContent = t; ul.appendChild(x); }
   var retourRegle = /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._-]+)*\/?$/.test(RETOUR);
-  // CORRECTION 2 (I-6) : le placeholder se décode en base64url ; CORRECTION 3 (S-15) : 1 à 4 ids distincts, tous en forme
   var passkeyReglee = Array.isArray(PASSKEY_IDS) && PASSKEY_IDS.length >= 1 && PASSKEY_IDS.length <= 4 &&
     PASSKEY_IDS.every(function (x, i) { return x !== 'PASSKEY_ID_' + 'A_REMPLIR' && deB64u(x, 400) !== null && PASSKEY_IDS.indexOf(x) === i; });
-  /** S-9 : le code court, 6 signes : les 30 premiers bits du défi lus par 5 dans ALPHABET_CODE. */
   function codeCourt(defi) {
     var n = ((defi[0] << 24) | (defi[1] << 16) | (defi[2] << 8) | defi[3]) >>> 2, s = '';
     for (var i = 5; i >= 0; i--) s += ALPHABET_CODE[(n >>> (5 * i)) & 31];
     return s;
   }
-  /** S-1 : chaque champ haché, en entier, une ligne « clé : valeur » ; rien d'autre n'est dans cette liste. */
   function lignesSignees(r) {
     var l = [['v', r.v], ['sorte', r.sorte], ['paquet', r.paquet], ['commit', r.commit], ['main', r.main], ['emis', r.emis], ['expire', r.expire], ['nonce', r.nonce]];
     r.lots.forEach(function (x, i) { l.push(['lot ' + (i + 1), x.lot], ['lot ' + (i + 1) + ' tête', x.tete], ['lot ' + (i + 1) + ' dossier', x.dossier]); });
@@ -1081,8 +1042,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     var tout = $('rl-signe');
     lignesSignees(r).forEach(function (x) { li(tout, x[0] + ' : ' + x[1]); });
     $('rl-code').textContent = codeCourt(ch.defi);
-    // AFFICHAGE-2612 : affichage seul. Rien de ce qui suit n'entre dans le défi, le reçu ou l'envoi ; seuls les champs du reçu
-    // sont montrés (nom du lot tel quel, tête), sans couleur ni « argent » : la page n'a aucune donnée vérifiée pour cela.
     document.body.classList.add('rl');
     var nb = r.lots.length;
     $('rl-paquet-haut').textContent = r.paquet;
@@ -1108,10 +1067,6 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     if (Date.parse(r.expire) - Date.now() < MARGE_MS) { b.disabled = true; dire('Moins de 4 min avant l’expiration : rien n’est signé (il n’arriverait pas à temps). Attends la carte suivante.'); return; }
     var fait = false;
     b.addEventListener('click', function () { if (!fait) { fait = true; b.disabled = true; signer(ch).catch(function (e) { dire('Rien n’est parti : ' + (e && e.message ? e.message : 'erreur') + '.'); }); } });
-    // AFFICHAGE-2612 (décision du patron du 26/12 00:18) : Face ID lancée UNE seule fois à l'ouverture, après l'affichage des
-    // noms, du nombre et du code, par le MÊME chemin que le bouton (même drapeau `fait`, même signer()) : un seul envoi possible.
-    // Jamais deux fois pour un même reçu dans cet onglet (rechargement compris) : marque posée AVANT l'appel ; si la marque ne
-    // peut être ni lue ni posée, pas d'appel automatique. Refus de Safari ou annulation (avant tout envoi) : le bouton revient.
     var cleAuto = 'auto-liste:' + r.nonce, dejaVu = true;
     try { dejaVu = sessionStorage.getItem(cleAuto) !== null; if (!dejaVu) { sessionStorage.setItem(cleAuto, '1'); dejaVu = sessionStorage.getItem(cleAuto) !== '1'; } } catch (e) { dejaVu = true; }
     if (!dejaVu) requestAnimationFrame(function () { requestAnimationFrame(function () {
@@ -1125,7 +1080,7 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
   }
   async function signer(ch) {
     if (Date.parse(ch.recu.expire) - Date.now() < MARGE_MS) throw new Error('moins de 4 min avant l’expiration, attends la carte suivante');
-    var defi = new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(canon(ch.recu))));   // refait depuis l'objet affiché
+    var defi = new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(canon(ch.recu))));
     dire('Face ID…');
     var c = await navigator.credentials.get({ publicKey: { challenge: defi, rpId: RP_ID, allowCredentials: PASSKEY_IDS.map(function (x) { return { type: 'public-key', id: deB64u(x, 400) }; }), userVerification: 'required', timeout: 120000 } });
     if (!c || !c.response) throw new Error('Face ID annulé');
@@ -1159,13 +1114,12 @@ body.rl #msg { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding
     $('enroler-liste').hidden = false;
     var corps = canon({ enrolement: { id: b64u(c.rawId), client_data: b64u(c.response.clientDataJSON), attestation: b64u(c.response.attestationObject) } });
     $('rl-enrolement').textContent = corps;
-    // CORRECTION 3 (S-5) : rien n'est envoyé, jamais (ni récepteur, ni porte, ni r2) : le texte est recopié à la main en séance.
     dire('Lis l’empreinte à voix haute et compare-la avec celle du terminal ; recopie en séance le texte ci-dessous. Rien n’est envoyé.');
   }
 
   if (n === 1 && q.has('r')) {
     var ch = lireRecu(q.get('r'), Date.now());
-    if (ch === null) return;                            // pas un reçu : le mode réglages de Telegram (script d'avant) décide
+    if (ch === null) return;
     if (typeof ch === 'string') { $('recu-liste').hidden = true; dire('Reçu de liste refusé, rien à signer. Cause : ' + ch + '.'); return; }
     dire('');
     crypto.subtle.digest('SHA-256', te.encode(canon(ch.recu))).then(function (d) { ch.defi = new Uint8Array(d); montrerRecu(ch); });
